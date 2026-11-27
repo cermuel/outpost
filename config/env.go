@@ -15,6 +15,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
+func generateError(err string) (Config, error) {
 	return Config{}, fmt.Errorf("%s", err)
 }
 
