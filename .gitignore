@@ -1,0 +1,13 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Build output
+bin/
+tmp/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
