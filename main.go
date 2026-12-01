@@ -6,10 +6,13 @@ import (
 	"net/http"
 
 	"github.com/cermuel/outpost/config"
+	"github.com/cermuel/outpost/mail"
+	"github.com/cermuel/outpost/validation"
 )
 
 func main() {
 	env, envErr := config.Load()
+	validation.Setup()
 
 	if envErr != nil {
 		log.Fatal(envErr)
@@ -23,7 +26,14 @@ func main() {
 	if redisErr != nil {
 		log.Fatal(redisErr)
 	}
-	router := NewRouter(env, pool, redisClient)
+
+	resend := mail.NewResendMailer(env.Mail.ResendApiKey, env.Mail.From)
+	jobClient, jobErr := NewJobClient(pool, resend)
+	if jobErr != nil {
+		log.Fatal(jobErr.Error())
+	}
+	defer StopJobClient(jobClient)
+	router := NewRouter(env, pool, redisClient, resend, jobClient)
 	server := NewServer(router, env.App.Port)
 
 	log.Println("starting server on", server.Addr)

@@ -13,6 +13,8 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("Error parsing DB url: %w", parseErr)
 	}
 
+	parseUrl.MaxConns = 20
+
 	pool, err := pgxpool.NewWithConfig(ctx, parseUrl)
 
 	if err != nil {

@@ -27,5 +27,11 @@ func NewDatabase(env config.Config) (*pgxpool.Pool, error) {
 		return nil, migrateErr
 	}
 
+	riverMigrateErr := database.MigrateRiver(migrateCtx, pool)
+
+	if riverMigrateErr != nil {
+		return nil, riverMigrateErr
+	}
+
 	return pool, nil
 }

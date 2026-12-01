@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta name="color-scheme" content="light only" />
+    <meta name="supported-color-schemes" content="light" />
+    <title>Reset your Outpost password</title>
+    <!-- Clients that allow web fonts (Apple Mail, iOS) get Inter + Archivo Black; the rest fall back cleanly. -->
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light only;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100% !important;
+        -webkit-text-size-adjust: 100%;
+        -webkit-font-smoothing: antialiased;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      img {
+        border: 0;
+        display: block;
+      }
+      a.btn:hover {
+        background-color: #66a916 !important;
+      }
+      @media (max-width: 600px) {
+        .container {
+          width: 100% !important;
+        }
+        .card {
+          padding: 32px 24px !important;
+        }
+      }
+    </style>
+  </head>
+  <body style="margin: 0; padding: 0; background-color: #f9f9fa">
+    <div style="display: none; max-height: 0; overflow: hidden; opacity: 0">
+      Choose a new password for your Outpost account. This link expires in
+      {{.ExpiresIn}}.
+    </div>
+
+    <table
+      role="presentation"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      border="0"
+      bgcolor="#f9f9fa"
+      style="background-color: #f9f9fa"
+    >
+      <tr>
+        <td align="center" style="padding: 48px 16px">
+          <table
+            role="presentation"
+            width="440"
+            cellpadding="0"
+            cellspacing="0"
+            border="0"
+            class="container"
+            style="
+              width: 440px;
+              max-width: 440px;
+              font-family:
+                &quot;Inter Variable&quot;,
+                Inter,
+                -apple-system,
+                BlinkMacSystemFont,
+                &quot;Segoe UI&quot;,
+                Helvetica,
+                Arial,
+                sans-serif;
+            "
+          >
+            <!-- Logo: Scout tile + wordmark -->
+            <tr>
+              <td align="center" style="padding-bottom: 28px">
+                <table
+                  role="presentation"
+                  cellpadding="0"
+                  cellspacing="0"
+                  border="0"
+                >
+                  <tr>
+                    <td valign="middle" style="padding-right: 10px">
+                      <img
+                        src="https://cally.cermuel.dev/logo.png"
+                        width="32"
+                        height="32"
+                        alt="Outpost"
+                        style="width: 32px; height: 32px; border-radius: 8px"
+                      />
+                    </td>
+                    <td
+                      valign="middle"
+                      style="
+                        font-family:
+                          &quot;Archivo Black&quot;, &quot;Arial Black&quot;,
+                          Arial, sans-serif;
+                        font-size: 23px;
+                        line-height: 23px;
+                        letter-spacing: -1.15px;
+                        color: #222222;
+                      "
+                    >
+                      outpost
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Card -->
+            <tr>
+              <td
+                class="card"
+                bgcolor="#ffffff"
+                style="
+                  background-color: #ffffff;
+                  border: 1px solid #e6e6e8;
+                  border-radius: 12px;
+                  padding: 40px 40px 36px 40px;
+                  box-shadow:
+                    0 1px 1px rgba(44, 49, 55, 0.04),
+                    0 2px 2px rgba(44, 49, 55, 0.04),
+                    0 4px 4px rgba(44, 49, 55, 0.04);
+                "
+              >
+                <table
+                  role="presentation"
+                  width="100%"
+                  cellpadding="0"
+                  cellspacing="0"
+                  border="0"
+                >
+                  <tr>
+                    <td>
+                      <h1
+                        style="
+                          margin: 0 0 8px 0;
+                          font-size: 24px;
+                          line-height: 30px;
+                          font-weight: 600;
+                          letter-spacing: -0.5px;
+                          color: #222222;
+                        "
+                      >
+                        Reset your password
+                      </h1>
+                      <p
+                        style="
+                          margin: 0;
+                          font-size: 14px;
+                          line-height: 22px;
+                          color: #6b6f76;
+                        "
+                      >
+                        We received a request to reset the password for
+                        <span style="font-weight: 500; color: #222222"
+                          >{{.Email}}</span
+                        >. Click the button below to choose a new one.
+                      </p>
+                    </td>
+                  </tr>
+
+                  <!-- Primary button -->
+                  <tr>
+                    <td style="padding: 28px 0 20px 0">
+                      <table
+                        role="presentation"
+                        cellpadding="0"
+                        cellspacing="0"
+                        border="0"
+                      >
+                        <tr>
+                          <td
+                            bgcolor="#5e9e12"
+                            style="
+                              background-color: #5e9e12;
+                              border-radius: 6px;
+                              box-shadow:
+                                inset 0 1px 0 0 rgba(255, 255, 255, 0.3),
+                                0 0 0 1px rgba(46, 82, 6, 0.7),
+                                0 1px 2px rgba(0, 0, 0, 0.12),
+                                0 4px 12px -2px rgba(94, 158, 18, 0.4);
+                            "
+                          >
+                            <a
+                              href="{{.ResetURL}}"
+                              target="_blank"
+                              class="btn"
+                              style="
+                                display: inline-block;
+                                padding: 11px 20px;
+                                font-size: 14px;
+                                font-weight: 500;
+                                line-height: 16px;
+                                color: #ffffff;
+                                text-decoration: none;
+                                text-shadow: 0 1px 1px rgba(30, 56, 4, 0.3);
+                                border-radius: 6px;
+                                background-color: #5e9e12;
+                              "
+                              >Reset password</a
+                            >
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td>
+                      <p
+                        style="
+                          margin: 0;
+                          font-size: 13px;
+                          line-height: 20px;
+                          color: #6b6f76;
+                        "
+                      >
+                        This link expires in {{.ExpiresIn}} and can only be used
+                        once.
+                      </p>
+                    </td>
+                  </tr>
+
+                  <!-- Divider -->
+                  <tr>
+                    <td style="padding: 24px 0">
+                      <table
+                        role="presentation"
+                        width="100%"
+                        cellpadding="0"
+                        cellspacing="0"
+                        border="0"
+                      >
+                        <tr>
+                          <td
+                            style="
+                              border-top: 1px solid #e6e6e8;
+                              font-size: 0;
+                              line-height: 0;
+                              height: 1px;
+                            "
+                          >
+                            &nbsp;
+                          </td>
+                        </tr>
+                      </table>
+                    </td>
+                  </tr>
+
+                  <tr>
+                    <td>
+                      <p
+                        style="
+                          margin: 0;
+                          font-size: 13px;
+                          line-height: 20px;
+                          color: #6b6f76;
+                        "
+                      >
+                        If you didn't request this, you can ignore this email.
+                      </p>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td align="center" style="padding-top: 24px">
+                <p
+                  style="
+                    margin: 0;
+                    font-size: 12px;
+                    line-height: 18px;
+                    color: #9a9da3;
+                  "
+                >
+                  © {{.Year}} Outpost
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

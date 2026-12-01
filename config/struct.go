@@ -15,11 +15,12 @@ type Config struct {
 }
 
 type AppConfig struct {
-	GinMode  string
-	Port     string
-	BaseUrl  *url.URL
-	AppEnv   string
-	LogLevel string
+	GinMode     string
+	Port        string
+	BaseUrl     *url.URL
+	AppEnv      string
+	LogLevel    string
+	FrontendUrl string
 }
 
 type CorsConfig struct {

@@ -1,0 +1,27 @@
+package mail
+
+import (
+	"bytes"
+	_ "embed"
+	"html/template"
+)
+
+//go:embed templates/reset-mail.html
+var resetHTML string
+
+var resetTmpl = template.Must(template.New("reset").Parse(resetHTML))
+
+type ResetPasswordData struct {
+	Email     string
+	ResetURL  string
+	ExpiresIn string
+	Year      int
+}
+
+func RenderResetPassword(d ResetPasswordData) (string, error) {
+	var buf bytes.Buffer
+	if err := resetTmpl.Execute(&buf, d); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}

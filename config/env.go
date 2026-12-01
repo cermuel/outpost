@@ -40,7 +40,7 @@ func Load() (Config, error) {
 		return Config{}, maintenanceErr
 	}
 
-	port, portErr := strconv.Atoi(getEnv("PORT", "false"))
+	port, portErr := strconv.Atoi(getEnv("PORT", "8080"))
 	if portErr != nil {
 		return Config{}, portErr
 	}
@@ -80,6 +80,11 @@ func Load() (Config, error) {
 		return generateError("MAIL_FROM is missing")
 	}
 
+	frontendUrl := getEnv("FRONTEND_URL", "")
+	if frontendUrl == "" {
+		return generateError("FRONTEND_URL is missing")
+	}
+
 	jwtSecret := getEnv("JWT_SECRET", "")
 	if jwtSecret == "" {
 		return generateError("JWT_SECRET is missing")
@@ -94,10 +99,11 @@ func Load() (Config, error) {
 
 	return Config{
 			App: AppConfig{
-				GinMode:  getEnv("GIN_MODE", defaultGinMode),
-				Port:     strconv.Itoa(port),
-				BaseUrl:  baseUrl,
-				LogLevel: logLevel,
+				GinMode:     getEnv("GIN_MODE", defaultGinMode),
+				Port:        strconv.Itoa(port),
+				BaseUrl:     baseUrl,
+				LogLevel:    logLevel,
+				FrontendUrl: frontendUrl,
 			},
 			Cors: CorsConfig{
 				Origins: strings.Split(getEnv("ORIGINS", ""), ","),

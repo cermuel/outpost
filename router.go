@@ -1,17 +1,25 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/cermuel/outpost/config"
+	"github.com/cermuel/outpost/controllers"
 	"github.com/cermuel/outpost/handlers"
+	"github.com/cermuel/outpost/mail"
 	"github.com/cermuel/outpost/middleware"
+	"github.com/cermuel/outpost/repositories"
+	"github.com/cermuel/outpost/routes"
+	"github.com/cermuel/outpost/services"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"github.com/riverqueue/river"
 )
 
-func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client) *gin.Engine {
+func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client, resend *mail.ResendMailer, jobClient *river.Client[pgx.Tx]) *gin.Engine {
 	router := gin.New()
 
 	router.Use(gin.Logger(),
@@ -30,6 +38,14 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client)
 
 	router.GET("/health", health.Ready)
 	router.GET("/live", health.Live)
+
+	{
+		userRepo := repositories.NewUserRepository(pool)
+		refreshRepo := repositories.NewRefreshTokenRepo(pool)
+		tokenService := services.NewTokenService(env.Auth.JWTSecret)
+		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"))
+		routes.AuthRoutes(router, userController)
+	}
 
 	return router
 }

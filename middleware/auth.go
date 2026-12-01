@@ -22,6 +22,7 @@ func Auth(tokenService *services.TokenService) gin.HandlerFunc {
 			identity, err := tokenService.ParseAccess(token)
 			if err != nil {
 				c.AbortWithStatusJSON(http.StatusUnauthorized, dto.ErrorResponse{Error: "Invalid or Expired Token"})
+				return
 			}
 			c.Set("user", identity)
 

@@ -1,0 +1,56 @@
+package dto
+
+import (
+	"time"
+	"uuid"
+
+	"github.com/cermuel/outpost/model"
+)
+
+type AuthPayload struct {
+	Email    string `json:"email" binding:"email"`
+	Password string `json:"password" binding:"min=6,max=72"`
+}
+
+type ForgotPasswordPayload struct {
+	Email string `json:"email" binding:"email"`
+}
+
+type ResetPasswordPayload struct {
+	Email    string `json:"email" binding:"required,email"`
+	Token    string `json:"token" binding:"required"`
+	Password string `json:"password" binding:"min=6,max=72"`
+}
+
+type RegisterPayload struct {
+	Name     string `json:"name" binding:"required"`
+	Email    string `json:"email" binding:"email"`
+	Password string `json:"password" binding:"min=6,max=72"`
+}
+
+type Token struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type RefreshBody struct {
+	RefreshToken string `json:"refresh_token" binding:"required"`
+}
+
+type UserResponse struct {
+	ID           uuid.UUID            `json:"id"`
+	Email        string               `json:"email"`
+	Name         string               `json:"name"`
+	AvatarUrl    *string              `json:"avatar_url"`
+	CreatedAt    time.Time            `json:"created_at"`
+	Role         *model.WorkspaceRole `json:"role,omitempty"`
+	WorkspaceID  *uuid.UUID           `json:"workspace_id,omitempty"`
+	AccessToken  *Token               `json:"access_token,omitempty"`
+	RefreshToken *Token               `json:"refresh_token,omitempty"`
+}
+
+type UserWithMembership struct {
+	model.User
+	WorkspaceID *uuid.UUID           `db:"workspace_id"`
+	Role        *model.WorkspaceRole `db:"role"`
+}

@@ -3,20 +3,25 @@ package services
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
+	"uuid"
 
+	"github.com/cermuel/outpost/model"
 	"github.com/golang-jwt/jwt/v5"
 )
 
 type Claims struct {
-	Email string
+	Email       string
+	WorkspaceId uuid.UUID
+	Role        model.WorkspaceRole
 	jwt.RegisteredClaims
 }
 
 type Identity struct {
-	UserID int64
-	Email  string
+	UserID      uuid.UUID
+	Email       string
+	WorkspaceId uuid.UUID
+	Role        model.WorkspaceRole
 }
 
 type TokenService struct {
@@ -35,17 +40,19 @@ func NewTokenService(secret string) *TokenService {
 
 var ErrInvalidToken = errors.New("invalid or expired token")
 
-func (s *TokenService) IssueToken(email string, id int64) (string, time.Time, error) {
+func (s *TokenService) IssueToken(email string, role model.WorkspaceRole, workspaceId uuid.UUID, id uuid.UUID) (string, time.Time, error) {
 	now := time.Now()
 	expiresAt := now.Add(s.accessTTL)
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   strconv.FormatInt(id, 10),
+			Subject:   id.String(),
 			Issuer:    s.issuer,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
 		},
-		Email: email,
+		Email:       email,
+		WorkspaceId: workspaceId,
+		Role:        role,
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -55,6 +62,7 @@ func (s *TokenService) IssueToken(email string, id int64) (string, time.Time, er
 
 func (s *TokenService) ParseAccess(raw string) (Identity, error) {
 	var claims Claims
+
 	_, err := jwt.ParseWithClaims(raw, &claims,
 		func(t *jwt.Token) (any, error) { return s.secret, nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
@@ -65,9 +73,16 @@ func (s *TokenService) ParseAccess(raw string) (Identity, error) {
 	if err != nil {
 		return Identity{}, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
-	userID, err := strconv.ParseInt(claims.Subject, 10, 64)
+
+	userID, err := uuid.Parse(claims.Subject)
 	if err != nil {
 		return Identity{}, ErrInvalidToken
 	}
-	return Identity{UserID: userID, Email: claims.Email}, nil
+
+	return Identity{
+		UserID:      userID,
+		Email:       claims.Email,
+		WorkspaceId: claims.WorkspaceId,
+		Role:        claims.Role,
+	}, nil
 }
