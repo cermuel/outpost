@@ -9,8 +9,8 @@ type PaginationPayload struct {
 }
 
 type PaginationResponse[T any] struct {
-	Page  int
-	Limit int
-	Total int64
-	Data  []T
+	Page  int   `json:"page"`
+	Limit int   `json:"limit"`
+	Total int64 `json:"total"`
+	Data  []T   `json:"data"`
 }

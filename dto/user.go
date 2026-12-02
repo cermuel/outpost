@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"mime/multipart"
 	"time"
 	"uuid"
 
@@ -34,7 +35,8 @@ type Token struct {
 }
 
 type RefreshBody struct {
-	RefreshToken string `json:"refresh_token" binding:"required"`
+	RefreshToken string     `json:"refresh_token" binding:"required"`
+	WorkspaceID  *uuid.UUID `json:"workspace_id" binding:"omitempty"`
 }
 
 type UserResponse struct {
@@ -51,6 +53,10 @@ type UserResponse struct {
 
 type UserWithMembership struct {
 	model.User
-	WorkspaceID *uuid.UUID           `db:"workspace_id"`
-	Role        *model.WorkspaceRole `db:"role"`
+	WorkspaceID *uuid.UUID           `db:"workspace_id" json:"workspace_id"`
+	Role        *model.WorkspaceRole `db:"role" json:"role"`
+}
+
+type UploadAvatarPayload struct {
+	Image *multipart.FileHeader `form:"image" binding:"required"`
 }

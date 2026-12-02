@@ -90,6 +90,21 @@ func Load() (Config, error) {
 		return generateError("JWT_SECRET is missing")
 	}
 
+	cloudinaryCloudname := getEnv("CLOUDINARY_CLOUD_NAME", "")
+	if cloudinaryCloudname == "" {
+		return generateError("CLOUDINARY_CLOUD_NAME is missing")
+	}
+
+	cloudinaryApiKey := getEnv("CLOUDINARY_API_KEY", "")
+	if cloudinaryApiKey == "" {
+		return generateError("CLOUDINARY_API_KEY is missing")
+	}
+
+	cloudinaryApiSecret := getEnv("CLOUDINARY_API_SECRET", "")
+	if cloudinaryApiSecret == "" {
+		return generateError("CLOUDINARY_API_SECRET is missing")
+	}
+
 	baseUrl, baseUrlErr := url.Parse(getEnv("BASE_URL", "http://localhost:"+strconv.Itoa(port)))
 	if baseUrlErr != nil || (baseUrl.Scheme != "http" && baseUrl.Scheme != "https") || baseUrl.Host == "" {
 		baseUrlErr = fmt.Errorf("must be a full URL like https://example.com, but got %s", baseUrl)
@@ -112,9 +127,10 @@ func Load() (Config, error) {
 				Mode:       maintenance,
 				SlowCutoff: time.Duration(slowCutoff),
 			},
-			Database: DatabaseConfig{URL: database, Redis: redis},
-			Mail:     MailConfig{ResendApiKey: resend, From: mailFrom},
-			Auth:     AuthConfig{JWTSecret: jwtSecret},
+			Database:   DatabaseConfig{URL: database, Redis: redis},
+			Mail:       MailConfig{ResendApiKey: resend, From: mailFrom},
+			Auth:       AuthConfig{JWTSecret: jwtSecret},
+			Cloudinary: CloudinaryConfig{APIKey: cloudinaryApiKey, APISecret: cloudinaryApiSecret, CloudName: cloudinaryCloudname},
 		},
 		nil
 }

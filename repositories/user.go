@@ -65,25 +65,34 @@ func (r *UserRepository) FindByEmail(ctxt context.Context, email string) (model.
 	return user, nil
 }
 
-func (r *UserRepository) FindUserMemberByEmail(ctxt context.Context, email string) (dto.UserWithMembership, error) {
-	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+func (r *UserRepository) FindUserMemberByEmail(parent context.Context, email string, workspaceID *uuid.UUID) (dto.UserWithMembership, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
-	row, _ := r.pool.Query(ctx, `SELECT u.*, wm.workspace_id, wm.role
+	rows, err := r.pool.Query(ctx, `
+		SELECT u.*, wm.workspace_id, wm.role
 		FROM users u
-		LEFT JOIN workspace_members wm ON wm.user_id = u.id
+		LEFT JOIN workspace_members wm
+		  ON wm.user_id = u.id
+		 AND ($2::uuid IS NULL OR wm.workspace_id = $2::uuid)
 		WHERE u.email = $1
-		ORDER BY wm.created_at
-		LIMIT 1`, email)
+		ORDER BY wm.created_at, wm.workspace_id
+		LIMIT 1
+	`, email, workspaceID)
+	if err != nil {
+		return dto.UserWithMembership{}, fmt.Errorf("finding user: %w", err)
+	}
 
-	user, err := pgx.CollectOneRow(row, pgx.RowToStructByName[dto.UserWithMembership])
-
+	user, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[dto.UserWithMembership])
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.UserWithMembership{}, codes.ErrUserEmailNotFound
 	}
-
 	if err != nil {
-		return dto.UserWithMembership{}, fmt.Errorf("Error finding user: %w", err)
+		return dto.UserWithMembership{}, fmt.Errorf("reading user: %w", err)
+	}
+
+	if workspaceID != nil && user.WorkspaceID == nil {
+		return dto.UserWithMembership{}, codes.ErrNotWorkspaceMember
 	}
 
 	return user, nil

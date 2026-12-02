@@ -15,6 +15,10 @@ func message(fe validator.FieldError) string {
 		return "must be a valid email address"
 	case "http_url":
 		return "must be a valid http or https URL"
+	case "url":
+		return "must be a valid URL"
+	case "hexcolor":
+		return "must be a hex color like #4F46E5"
 	case "alphanum":
 		return "must contain only letters and numbers"
 	case "uuid":

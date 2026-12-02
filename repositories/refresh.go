@@ -31,7 +31,7 @@ func (r *RefreshTokenRepository) Create(ctx context.Context, userID uuid.UUID, h
 	return expiresAt, err
 }
 
-func (r *RefreshTokenRepository) Rotate(ctx context.Context, oldHash, newHash string) (dto.UserWithMembership, time.Time, error) {
+func (r *RefreshTokenRepository) Rotate(ctx context.Context, oldHash, newHash string, workspaceID *uuid.UUID) (dto.UserWithMembership, time.Time, error) {
 	var empty dto.UserWithMembership
 
 	tx, err := r.pool.Begin(ctx)
@@ -91,11 +91,13 @@ func (r *RefreshTokenRepository) Rotate(ctx context.Context, oldHash, newHash st
 	rows, err := tx.Query(ctx, `
 		SELECT u.*, wm.workspace_id, wm.role
 		FROM users u
-		LEFT JOIN workspace_members wm ON wm.user_id = u.id
+		LEFT JOIN workspace_members wm
+		  ON wm.user_id = u.id
+		 AND ($2::uuid IS NULL OR wm.workspace_id = $2::uuid)
 		WHERE u.id = $1
-		ORDER BY wm.created_at
+		ORDER BY wm.created_at, wm.workspace_id
 		LIMIT 1
-	`, userID)
+	`, userID, workspaceID)
 	if err != nil {
 		return empty, time.Time{}, err
 	}
@@ -103,6 +105,10 @@ func (r *RefreshTokenRepository) Rotate(ctx context.Context, oldHash, newHash st
 	user, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[dto.UserWithMembership])
 	if err != nil {
 		return empty, time.Time{}, err
+	}
+
+	if workspaceID != nil && user.WorkspaceID == nil {
+		return empty, time.Time{}, codes.ErrNotWorkspaceMember
 	}
 
 	if err = tx.Commit(ctx); err != nil {

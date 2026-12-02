@@ -20,8 +20,8 @@ type Claims struct {
 type Identity struct {
 	UserID      uuid.UUID
 	Email       string
-	WorkspaceId uuid.UUID
-	Role        model.WorkspaceRole
+	WorkspaceId *uuid.UUID
+	Role        *model.WorkspaceRole
 }
 
 type TokenService struct {
@@ -79,10 +79,17 @@ func (s *TokenService) ParseAccess(raw string) (Identity, error) {
 		return Identity{}, ErrInvalidToken
 	}
 
-	return Identity{
-		UserID:      userID,
-		Email:       claims.Email,
-		WorkspaceId: claims.WorkspaceId,
-		Role:        claims.Role,
-	}, nil
+	identity := Identity{
+		UserID: userID,
+		Email:  claims.Email,
+	}
+
+	if claims.WorkspaceId != uuid.Nil() {
+		wsID := claims.WorkspaceId
+		role := claims.Role
+		identity.WorkspaceId = &wsID
+		identity.Role = &role
+	}
+
+	return identity, nil
 }

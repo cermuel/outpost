@@ -12,6 +12,7 @@ type Config struct {
 	Database    DatabaseConfig
 	Mail        MailConfig
 	Auth        AuthConfig
+	Cloudinary  CloudinaryConfig
 }
 
 type AppConfig struct {
@@ -44,4 +45,10 @@ type MailConfig struct {
 
 type AuthConfig struct {
 	JWTSecret string
+}
+
+type CloudinaryConfig struct {
+	CloudName string
+	APIKey    string
+	APISecret string
 }

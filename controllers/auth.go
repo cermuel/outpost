@@ -14,6 +14,7 @@ import (
 	"github.com/cermuel/outpost/helpers"
 	"github.com/cermuel/outpost/jobs"
 	"github.com/cermuel/outpost/mail"
+	"github.com/cermuel/outpost/middleware"
 	"github.com/cermuel/outpost/model"
 	"github.com/cermuel/outpost/repositories"
 	"github.com/cermuel/outpost/services"
@@ -80,7 +81,7 @@ func (ac *AuthController) Login(c *gin.Context) {
 		return
 	}
 
-	user, err := ac.userRepo.FindUserMemberByEmail(c.Request.Context(), strings.ToLower(strings.TrimSpace(payload.Email)))
+	user, err := ac.userRepo.FindUserMemberByEmail(c.Request.Context(), strings.ToLower(strings.TrimSpace(payload.Email)), nil)
 	if errors.Is(err, codes.ErrUserEmailNotFound) {
 		respondError(c, http.StatusUnauthorized, "Invalid email or password")
 		return
@@ -126,6 +127,7 @@ func (ac *AuthController) Login(c *gin.Context) {
 }
 
 func (ac *AuthController) Refresh(c *gin.Context) {
+
 	var payload dto.RefreshBody
 	payloadErr := c.ShouldBindJSON(&payload)
 	if payloadErr != nil {
@@ -135,9 +137,13 @@ func (ac *AuthController) Refresh(c *gin.Context) {
 
 	raw, hash := services.NewRefreshToken()
 
-	user, expiresAt, err := ac.refreshRepo.Rotate(c.Request.Context(), services.HashRefresh(payload.RefreshToken), hash)
+	user, expiresAt, err := ac.refreshRepo.Rotate(c.Request.Context(), services.HashRefresh(payload.RefreshToken), hash, payload.WorkspaceID)
 	if errors.Is(err, codes.ErrRefreshInvalid) || errors.Is(err, codes.ErrRefreshReused) {
 		respondError(c, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if errors.Is(err, codes.ErrNotWorkspaceMember) {
+		respondError(c, http.StatusForbidden, err.Error())
 		return
 	}
 	if err != nil {
@@ -312,4 +318,34 @@ func (ac *AuthController) ResetPassword(c *gin.Context) {
 	}
 
 	respondSuccess(c, http.StatusOK, "Password updated successfully", helpers.UserToUserResponse(user, nil, nil, nil))
+}
+
+func (ac *AuthController) Profile(c *gin.Context) {
+	user := middleware.GetUser(c)
+
+	profile, err := ac.userRepo.FindUserMemberByEmail(c.Request.Context(), user.Email, user.WorkspaceId)
+
+	if errors.Is(err, codes.ErrNotWorkspaceMember) {
+		respondError(c, http.StatusForbidden, "You are not a member of this workspace")
+		return
+	}
+	if errors.Is(err, codes.ErrUserEmailNotFound) {
+		respondError(c, http.StatusNotFound, "User not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Error finding user: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Profile fetched successfully", dto.UserResponse{
+		ID:          profile.ID,
+		WorkspaceID: profile.WorkspaceID,
+		Email:       profile.Email,
+		Name:        profile.Name,
+		AvatarUrl:   profile.AvatarUrl,
+		CreatedAt:   profile.CreatedAt,
+	})
+
 }

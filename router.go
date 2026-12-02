@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cermuel/outpost/api"
 	"github.com/cermuel/outpost/config"
 	"github.com/cermuel/outpost/controllers"
 	"github.com/cermuel/outpost/handlers"
@@ -40,11 +41,16 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 	router.GET("/live", health.Live)
 
 	{
+		cloudinary := api.NewCloudinary(env.Cloudinary.CloudName, env.Cloudinary.APIKey, env.Cloudinary.APISecret)
 		userRepo := repositories.NewUserRepository(pool)
+		workspaceRepo := repositories.NewWorkspaceRepository(pool)
+		memberRepo := repositories.NewMemberRepository(pool)
 		refreshRepo := repositories.NewRefreshTokenRepo(pool)
 		tokenService := services.NewTokenService(env.Auth.JWTSecret)
 		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"))
-		routes.AuthRoutes(router, userController)
+		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
+		routes.AuthRoutes(router, userController, tokenService)
+		routes.WorkspaceRoutes(router, workspaceController, tokenService)
 	}
 
 	return router
