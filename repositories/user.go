@@ -24,7 +24,7 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 	return &UserRepository{pool: pool}
 }
 
-const urlColumns = `id, email, name, avatar_url, created_at, password`
+const urlColumns = `id, email, name, avatar_url, created_at, password, reset_token, reset_token_expires_at`
 
 func (r *UserRepository) Create(ctxt context.Context, name string, email string, password string) (model.User, error) {
 	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
