@@ -31,3 +31,35 @@ type WorkspaceUser struct {
 	Name      string  `json:"name"`
 	AvatarUrl *string `json:"avatar_url"`
 }
+
+type InviteMemberPayload struct {
+	Role  model.WorkspaceRole `json:"role" binding:"required,oneof=admin editor viewer"`
+	Email string              `json:"email" binding:"required,email"`
+}
+type AcceptInvitePayload struct {
+	Token string `json:"token" form:"token" binding:"required"`
+	Email string `json:"email" form:"email" binding:"required,email"`
+}
+
+type InviteWorkspace struct {
+	ID    uuid.UUID `json:"id"`
+	Name  string    `json:"name"`
+	Logo  *string   `json:"logo"`
+	Color *string   `json:"color"`
+}
+
+type InviteDetails struct {
+	Email       string              `json:"email"`
+	Role        model.WorkspaceRole `json:"role"`
+	ExpiresAt   time.Time           `json:"expires_at"`
+	InviterName string              `json:"inviter_name"`
+}
+
+type InvitePreview struct {
+	Workspace InviteWorkspace `json:"workspace"`
+	Invite    InviteDetails   `json:"invite"`
+}
+
+type UpdateMemberRolePayload struct {
+	Role model.WorkspaceRole `json:"role" binding:"required,oneof=admin editor viewer"`
+}

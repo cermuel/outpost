@@ -25,3 +25,25 @@ func RenderResetPassword(d ResetPasswordData) (string, error) {
 	}
 	return buf.String(), nil
 }
+
+//go:embed templates/workspace-invite-mail.html
+var inviteHTML string
+
+var inviteTmpl = template.Must(template.New("invite").Parse(inviteHTML))
+
+type WorkspaceInviteData struct {
+	InviterName   string
+	WorkspaceName string
+	Email         string
+	InviteURL     string
+	ExpiresIn     string
+	Year          int
+}
+
+func RenderWorkspaceInvite(data WorkspaceInviteData) (string, error) {
+	var buf bytes.Buffer
+	if err := inviteTmpl.Execute(&buf, data); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}

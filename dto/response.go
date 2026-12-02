@@ -9,7 +9,7 @@ type SuccessResponse struct {
 type Meta struct {
 	Page       *int    `json:"page" binding:"omitempty"`
 	Limit      int     `json:"limit"`
-	Total      *int    `json:"total" binding:"omitempty"`
+	Total      *int64  `json:"total" binding:"omitempty"`
 	NextCursor *string `json:"nextCursor"`
 	HasMore    *bool   `json:"hasMore"`
 }

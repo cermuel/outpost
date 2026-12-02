@@ -7,20 +7,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func MemberRoutes(c *gin.Engine, controller *controllers.WorkspaceController, tokenService *services.TokenService) {
+func MemberRoutes(c *gin.Engine, controller *controllers.MemberController, tokenService *services.TokenService) {
 	route := c.Group("/api/v1")
-	workspace := route.Group("/workspaces")
 
-	workspace.Use(middleware.Auth(tokenService))
+	route.GET("/invites/details", controller.GetInvite)
 
-	workspace.GET("", controller.GetMyWorkspaces)
-	workspace.PATCH("/:id", controller.Update)
-	workspace.PATCH("/:id/logo", controller.UploadLogo)
-	workspace.DELETE("/:id/logo", controller.RemoveLogo)
-	workspace.GET("/current", controller.GetCurrentWorkspace)
-	workspace.POST("/slug", controller.GenerateWorkspaceSlug)
-	workspace.POST("/slug/check", controller.WorkspaceSlugAvailability)
-	workspace.POST("/switch", controller.SwitchWorkspace)
-	workspace.POST("", controller.CreateWorkspace)
+	auth := middleware.Auth(tokenService)
 
+	members := route.Group("/members", auth)
+	members.GET("", controller.GetMembers)
+	members.PATCH("/:user_id", controller.UpdateMemberRole)
+	members.DELETE("/:user_id", controller.RemoveMember)
+
+	invites := route.Group("/invites", auth)
+	invites.GET("", controller.GetInvites)
+	invites.POST("", controller.InviteMember)
+	invites.POST("/accept", controller.AcceptInvite)
+	invites.DELETE("/:id", controller.CancelInvite)
 }
