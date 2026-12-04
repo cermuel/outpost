@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outpost forms backend</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: an engineer's design doc for one person who will build it this week. Plain, decisive.
+IDEA: the form's life as a pipeline, draft in the builder, frozen on publish, read by the public page.
+PICTURE: a big left-to-right lifecycle diagram, then the table diagram.
+COLOUR and TYPE: Outpost's own colours: white, ink #222, lime #B4F03C, green #5E9E12. Inter throughout.
+LAYOUT: title and lifecycle up top, then tables, API, code layout, rules, build order.
+*/
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#18191B);--panel:light-dark(#F6F7F3,#202124);--line:light-dark(#E4E6DF,#2E3033);
+--ink:light-dark(#222222,#ECECEC);--muted:light-dark(#62665E,#A3A7A0);--faint:light-dark(#9A9E96,#6E726B);
+--green:light-dark(#5E9E12,#B4F03C);--lime:#B4F03C;--limebg:light-dark(#F0FADC,#26301A);--old:light-dark(#EEF0EA,#26282B)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,ui-sans-serif,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1120px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.06;letter-spacing:-.025em;font-weight:700;margin:0 0 14px;text-wrap:balance}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.015em;margin:0 0 8px;font-weight:650;text-wrap:balance}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:17px;color:var(--muted)}
+.hero{background:var(--panel);border-bottom:1px solid var(--line)}
+.nav{display:flex;gap:6px;flex-wrap:wrap;margin-top:22px}
+.nav a{flex:none;font-size:14px;color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:999px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.nav a:hover{box-shadow:inset 0 0 0 1px var(--green)}
+figure{margin:26px 0 0}
+figcaption{font-size:14px;color:var(--muted);margin-top:10px;max-width:80ch}
+svg.d{width:100%;height:auto;display:block;color:var(--ink)}
+.scroll{overflow-x:auto}
+.scroll svg.d{min-width:760px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-top:20px}
+.card{background:var(--panel);border-radius:12px;padding:18px 20px;box-shadow:inset 0 0 0 1px var(--line)}
+.card h3{margin:0 0 6px;font-size:16px;font-weight:650}
+.card p,.card li{font-size:15px;color:var(--muted)}
+.card ul{margin:0;padding-left:18px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--limebg);color:var(--green);vertical-align:2px}
+.tag.later{background:var(--old);color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin-top:16px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{white-space:nowrap}
+code,pre{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px}
+td code,p code,li code{background:var(--old);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.m{font-weight:600;font-size:12px;padding:2px 6px;border-radius:4px;margin-right:6px;background:var(--old)}
+.m.get{color:#2f7fd1}.m.post{color:var(--green)}.m.patch{color:#c08a12}.m.del{color:#d24a3a}.m.put{color:#8a5cd1}
+pre{background:var(--panel);border-radius:12px;padding:16px 18px;overflow-x:auto;margin:14px 0 0;line-height:1.55;box-shadow:inset 0 0 0 1px var(--line)}
+.codehead{display:flex;justify-content:space-between;align-items:center;margin-top:18px;font-size:13px;color:var(--muted)}
+.copy{font:500 13px Inter,sans-serif;border:0;background:var(--old);color:var(--ink);padding:8px 12px;border-radius:6px;cursor:pointer;min-height:36px}
+.copy:focus-visible,.nav a:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:start;background:var(--panel);border-radius:12px;padding:14px 16px;box-shadow:inset 0 0 0 1px var(--line)}
+ol.steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:999px;background:var(--lime);color:#1d2a05;font-weight:700}
+ol.steps b{display:block}
+ol.steps span{color:var(--muted);font-size:15px}
+.note{font-size:13px;color:var(--faint);margin-top:8px}
+html{scroll-padding-top:20px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--muted);font-size:12px}.stack td:empty{display:none}}
+@media (prefers-reduced-motion:no-preference){.flow{stroke-dasharray:6 6;animation:dash 1.4s linear infinite}@keyframes dash{to{stroke-dashoffset:-24}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band hero">
+<div class="wrap">
+<h1>Forms backend: one JSON doc per form, frozen into a version on publish</h1>
+<p class="lead">The builder already works on a single <code>FormDoc</code>. The backend stores that doc as it is, saves it while people type, and copies it into a version that can't change when they hit Publish. The public page and every response point at that version, so editing a live form never breaks old answers.</p>
+
+<figure>
+<div class="scroll">
+<svg class="d" viewBox="0 0 1000 330" role="img" aria-label="Lifecycle: the builder autosaves the draft, publish copies it into a version, the public page reads that version, and responses point at the version they were answered on.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5E9E12"/></marker>
+</defs>
+<!-- nodes -->
+<g font-family="Inter,sans-serif">
+<rect x="10" y="110" width="180" height="84" rx="12" fill="var(--panel)" stroke="var(--line)"/>
+<text x="100" y="146" text-anchor="middle" font-size="15" font-weight="650" fill="currentColor">Builder</text>
+<text x="100" y="168" text-anchor="middle" font-size="12" fill="var(--muted)">Vue · edits FormDoc</text>
+
+<rect x="270" y="110" width="200" height="84" rx="12" fill="var(--limebg)" stroke="#5E9E12"/>
+<text x="370" y="146" text-anchor="middle" font-size="15" font-weight="650" fill="currentColor">forms.draft</text>
+<text x="370" y="168" text-anchor="middle" font-size="12" fill="var(--muted)">jsonb · rev 42</text>
+
+<rect x="550" y="110" width="200" height="84" rx="12" fill="var(--panel)" stroke="var(--line)"/>
+<text x="650" y="146" text-anchor="middle" font-size="15" font-weight="650" fill="currentColor">form_versions</text>
+<text x="650" y="168" text-anchor="middle" font-size="12" fill="var(--muted)">v1, v2, v3 · never edited</text>
+
+<rect x="810" y="110" width="180" height="84" rx="12" fill="var(--panel)" stroke="var(--line)"/>
+<text x="900" y="146" text-anchor="middle" font-size="15" font-weight="650" fill="currentColor">Public form</text>
+<text x="900" y="168" text-anchor="middle" font-size="12" fill="var(--muted)">outpost.so/f/k3Fq9xLm</text>
+
+<rect x="810" y="250" width="180" height="66" rx="12" fill="none" stroke="var(--faint)" stroke-dasharray="5 4"/>
+<text x="900" y="279" text-anchor="middle" font-size="14" font-weight="650" fill="currentColor">responses</text>
+<text x="900" y="299" text-anchor="middle" font-size="12" fill="var(--muted)">built with Responses</text>
+</g>
+<!-- arrows -->
+<g font-family="Inter,sans-serif" font-size="12" fill="currentColor">
+<line class="flow" x1="190" y1="140" x2="266" y2="140" stroke="#5E9E12" stroke-width="2" marker-end="url(#arg)"/>
+<text x="228" y="98" text-anchor="middle" font-weight="600">PATCH</text>
+<text x="228" y="114" text-anchor="middle" fill="var(--muted)">{ rev, doc }</text>
+<path d="M270 176 C 240 176, 220 176, 194 176" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="228" y="214" text-anchor="middle" fill="var(--muted)">409 if rev</text>
+<text x="228" y="230" text-anchor="middle" fill="var(--muted)">is stale</text>
+
+<line x1="470" y1="152" x2="546" y2="152" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="508" y="98" text-anchor="middle" font-weight="600">Publish</text>
+<text x="508" y="114" text-anchor="middle" fill="var(--muted)">copy draft</text>
+
+<line x1="750" y1="152" x2="806" y2="152" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="778" y="98" text-anchor="middle" font-weight="600">GET</text>
+<text x="778" y="114" text-anchor="middle" fill="var(--muted)">public_id</text>
+
+<line x1="900" y1="194" x2="900" y2="246" stroke="var(--faint)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+<text x="912" y="226" fill="var(--muted)">submit</text>
+<path d="M810 283 L 650 283 L 650 198" fill="none" stroke="var(--faint)" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+<text x="730" y="274" text-anchor="middle" fill="var(--muted)">version_id</text>
+
+<text x="370" y="40" text-anchor="middle" font-size="13" font-weight="600" fill="#5E9E12">Editors only</text>
+<line x1="10" y1="56" x2="750" y2="56" stroke="var(--line)"/>
+<text x="900" y="40" text-anchor="middle" font-size="13" font-weight="600" fill="var(--muted)">Anyone with the link</text>
+<line x1="810" y1="56" x2="990" y2="56" stroke="var(--line)"/>
+</g>
+</svg>
+</div>
+<figcaption>Green is the hot path: the builder sends the whole doc about once a second while someone types. Dashed parts come with the Responses work.</figcaption>
+</figure>
+
+<nav class="nav" aria-label="Sections">
+<a href="#tables">Tables</a><a href="#doc">The doc</a><a href="#api">API</a><a href="#autosave">Autosave</a><a href="#code">Go layout</a><a href="#rules">Rules</a><a href="#order">Build order</a>
+</nav>
+</div>
+</section>
+
+<section class="band" id="tables">
+<div class="wrap">
+<h2>Four new tables, next to the ones you have</h2>
+<p>Grey tables already exist. <code>forms</code> keeps a few columns copied out of the doc (title, field count) so the forms list never loads the full JSON.</p>
+<figure>
+<div class="scroll"><svg class="d" id="erd" viewBox="0 0 1000 490" role="img" aria-label="Tables: workspaces has many forms, forms has many form_versions and form_pins, responses point at a form version."></svg></div>
+<figcaption>One workspace has many forms. One form has many versions, at most one per publish. <code>published_version_id</code> points at the live one. Pins are per user, so your pinned forms aren't everyone's.</figcaption>
+</figure>
+
+<div class="grid2">
+<div class="card"><h3>Why the doc is JSON, not a row per field</h3>
+<ul>
+<li>The builder saves the whole doc on every edit. A row per field would mean diffing hundreds of rows a second.</li>
+<li>Logic refers to fields by id, and field order is just the order of the array. Both are free in JSON.</li>
+<li>Answers are keyed by field id, so they still line up with the version they came from.</li>
+</ul></div>
+<div class="card"><h3>What you give up, and the fix</h3>
+<ul>
+<li>You can't easily query "every form with an email field" in SQL. When you need that (for example the personal-data flag), work it out on save and store it in a column: <code>has_personal_data</code>.</li>
+<li>Postgres can't enforce the doc's shape, so Go has to. That's the job of the <code>formschema</code> package.</li>
+</ul></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="doc" style="background:var(--panel)">
+<div class="wrap">
+<h2>The doc is the builder's <code>FormDoc</code>, unchanged</h2>
+<p>Go gets mirror structs of <code>fields.ts</code> and <code>logic.ts</code>. The two sides must agree on field types and operators, so add a shared list of test docs that both sides check.</p>
+<div class="codehead"><span>forms.draft (and form_versions.schema)</span><button class="copy" data-c="docj">Copy</button></div>
+<pre id="docj">{
+  "title": "Event signup",
+  "description": "",
+  "accent": "#5E9E12",
+  "submit": { "label": "Submit", "icon": "send" },
+  "next":   { "label": "Next",   "icon": "arrow" },
+  "successTitle": "You're in",
+  "successMessage": "See you there.",
+  "showLogo": true,
+  "fields": [
+    { "id": "f_name", "type": "short_text", "label": "Your name", "required": true,
+      "description": "", "placeholder": "Your answer", "options": [], "logic": null },
+    { "id": "f_plus", "type": "yes_no", "label": "Bringing a plus one?", "required": false },
+    { "id": "f_pname", "type": "short_text", "label": "Their name", "required": true,
+      "logic": { "match": "all", "conditions": [
+        { "id": "c1", "fieldId": "f_plus", "operator": "is", "value": "Yes" } ] } }
+  ]
+}</pre>
+<p class="note">Settings that aren't about content (response limit, close date, redirect) live in <code>forms.settings</code>, not in the doc. That way changing them doesn't need a publish.</p>
+</div>
+</section>
+
+<section class="band" id="api">
+<div class="wrap">
+<h2>API: same Gin style as workspaces and members</h2>
+<p>Everything under <code>/api/v1/forms</code> uses <code>middleware.Auth</code> and takes the workspace from <code>Identity.WorkspaceId</code>, so form URLs never contain a workspace id. A form from another workspace returns 404, not 403.</p>
+<table class="stack">
+<thead><tr><th>Route</th><th>Does</th><th>Who</th></tr></thead>
+<tbody id="routes"></tbody>
+</table>
+<p class="note">Public routes go in their own Gin group with no auth, plus a Redis rate limit per IP and form.</p>
+</div>
+</section>
+
+<section class="band" id="autosave" style="background:var(--panel)">
+<div class="wrap">
+<h2>Autosave is one UPDATE with a revision check</h2>
+<p>The builder already debounces saves. Each save sends the <code>rev</code> it last saw. If someone else saved in between, the UPDATE matches no rows and the builder gets a 409 with "Ken edited this form. Reload to see their changes." That covers two people in one form without realtime editing yet.</p>
+<div class="codehead"><span>repositories/form.go</span><button class="copy" data-c="sqlj">Copy</button></div>
+<pre id="sqlj">UPDATE forms
+SET draft = $1, title = $2, field_count = $3,
+    rev = rev + 1, updated_by = $4, updated_at = now()
+WHERE id = $5 AND workspace_id = $6 AND rev = $7 AND deleted_at IS NULL
+RETURNING rev, updated_at;
+-- no row back → SELECT rev, updated_by: missing = 404, otherwise 409 { rev, updated_by }</pre>
+<div class="grid2">
+<div class="card"><h3>Publish, in one transaction</h3>
+<p>Validate the draft with <code>formschema.Validate</code>. Insert into <code>form_versions</code> with <code>version = max+1</code>. Set <code>published_version_id</code> and <code>published_at</code>, and set <code>status = 'published'</code>.</p></div>
+<div class="card"><h3>"Unpublished changes" badge</h3>
+<p>No extra column: <code>updated_at &gt; published_at</code>. The builder shows "Publish changes" when it's true.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="code">
+<div class="wrap">
+<h2>Where it goes in the Go repo</h2>
+<p>Follows the existing layout: migration, model, dto, repository, controller, routes. The only new kind of package is <code>formschema</code>. It has no database code, so it's easy to unit test.</p>
+<div class="codehead"><span>outpost/</span><button class="copy" data-c="tree">Copy</button></div>
+<pre id="tree">migrations/
+  00009_create_forms_table.sql          forms + form_status enum
+  00010_create_form_versions_table.sql
+  00011_create_form_pins_table.sql
+formschema/                              NEW: pure Go, no DB
+  types.go      FormDoc, Field, Choice, Logic (mirror of fields.ts / logic.ts)
+  validate.go   Validate(doc): unique ids, known types, logic only points backwards, size caps
+  logic.go      Visible(doc, answers): same rules as the builder's preview
+  answers.go    CheckAnswers(doc, answers): required + email/url/number, same messages as validate.ts
+  *_test.go     shared test docs
+model/form.go                            Form, FormVersion, FormStatus
+dto/form.go                              CreateFormPayload, SaveDraftPayload, FormSummary, FormDetail
+repositories/form.go                     List, Create (with limit check), Get, SaveDraft, Publish, Pin, SoftDelete
+controllers/form.go                      handlers + canEdit(role)
+routes/form.go                           FormRoutes(...) and PublicFormRoutes(...)
+router.go                                wire formRepo + FormController</pre>
+</div>
+</section>
+
+<section class="band" id="rules" style="background:var(--panel)">
+<div class="wrap">
+<h2>Rules the backend enforces</h2>
+<div class="grid2">
+<div class="card"><h3>Roles</h3><ul>
+<li><b>viewer</b> can list, open and pin forms.</li>
+<li><b>editor</b> can also create, edit, publish, duplicate and close forms.</li>
+<li><b>admin and owner</b> can also delete any form. Editors can only delete their own.</li></ul></div>
+<div class="card"><h3>Plan limits</h3><ul>
+<li>Free: 5 forms, matching the usage card. Count rows where <code>deleted_at IS NULL</code>.</li>
+<li>Check the count and insert in one transaction, with <code>SELECT … FOR UPDATE</code> on the workspace row, so two fast clicks can't make a sixth form.</li>
+<li>Over the limit returns 402, and the frontend shows Upgrade.</li></ul></div>
+<div class="card"><h3>Size caps</h3><ul>
+<li>Body ≤ 512 KB, ≤ 300 fields, ≤ 200 options per field, labels ≤ 1,000 characters.</li>
+<li>Check these in <code>formschema.Validate</code> on every save, not only on publish.</li></ul></div>
+<div class="card"><h3>Deleting</h3><ul>
+<li>Delete sets <code>deleted_at</code>. The form goes to a Trash view and can be restored for 30 days.</li>
+<li>A River job purges forms after that, the same way invite mails already go through River.</li>
+<li>Public links to deleted or closed forms show a clear page, not a 404 error.</li></ul></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="order">
+<div class="wrap">
+<h2>Build order</h2>
+<ol class="steps">
+<li><div><b>Migrations and model</b><span>The forms, form_versions and form_pins tables. Run goose up, then check the indexes.</span></div></li>
+<li><div><b>The formschema package and its tests</b><span>Port fields.ts, logic.ts and validate.ts. This is the part most worth getting right, because saving, publishing and later submitting all use it.</span></div></li>
+<li><div><b>Create, list, get, autosave, pin and delete</b><span>Then swap <code>lib/mock</code> out of FormsPage and useFormBuilder for vue-query calls. The builder starts saving for real.</span></div></li>
+<li><div><b>Publish and the public GET</b><span>The share link works and the respondent page renders the version. "Publish changes" badge.</span></div></li>
+<li><div><b>Settings: response limit, close date, redirect</b><span>Small, and it covers request #17 from the list.</span></div></li>
+<li><div><b>Submitting answers</b><span>Starts with the Responses work: CheckAnswers against the version, plus timezone and timing in <code>meta</code> (requests #2 and #18).</span></div></li>
+</ol>
+</div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R=[
+['get','/forms','List summaries. Search, status filter, pinned first, paged. Never returns the doc.','viewer+'],
+['post','/forms','Create an empty form or start from a template. 402 when over the plan limit.','editor+'],
+['get','/forms/:id','Draft doc, rev, status, live version number, unpublished changes.','viewer+'],
+['patch','/forms/:id','Autosave { rev, doc }. Returns the new rev, or 409 if rev is stale.','editor+'],
+['patch','/forms/:id/settings','Response limit, close date, closed message, redirect URL.','editor+'],
+['post','/forms/:id/publish','Validate, then copy the draft into a new version.','editor+'],
+['post','/forms/:id/close','Stop taking responses. The link shows the closed message.','editor+'],
+['post','/forms/:id/duplicate','Copy the draft into a new form titled "… (copy)".','editor+'],
+['put','/forms/:id/pin','Pin for me. DELETE the same path to unpin.','viewer+'],
+['del','/forms/:id','Move to Trash.','owner of form, admin+'],
+['post','/forms/:id/restore','Bring back from Trash.','editor+'],
+['get','/public/forms/:public_id','The live version plus workspace logo and colour. No auth.','anyone'],
+['post','/public/forms/:public_id/responses','Submit answers. Comes with Responses.','anyone']
+];
+const lbl={get:'GET',post:'POST',patch:'PATCH',put:'PUT',del:'DELETE'};
+document.getElementById('routes').innerHTML=R.map(([m,p,d,w])=>`<tr><td><span class="m ${m}">${lbl[m]}</span><code>${esc(p)}</code></td><td>${esc(d)}</td><td>${esc(w)}</td></tr>`).join('');
+
+const T=[
+{n:'workspaces',x:20,y:20,w:200,old:1,c:['id','name','plan','logo, color']},
+{n:'users',x:20,y:330,w:200,old:1,c:['id','name','email']},
+{n:'forms',x:300,y:20,w:310,c:['id','workspace_id → workspaces','public_id  unique, 8 chars','title, field_count','status  draft | published | closed','draft  jsonb','rev  int','settings  jsonb','published_version_id → form_versions','created_by, updated_by → users','created_at, updated_at, published_at','deleted_at']},
+{n:'form_versions',x:690,y:20,w:290,c:['id','form_id → forms','version  int, unique per form','schema  jsonb','published_by → users','created_at']},
+{n:'form_pins',x:300,y:380,w:310,c:['user_id → users','form_id → forms','created_at']},
+{n:'responses',x:690,y:270,w:290,later:1,c:['id','form_id, version_id','answers  jsonb','meta  jsonb (timezone, timings)','started_at, submitted_at']}
+];
+const RH=22,HH=34;
+const box=t=>{const h=HH+t.c.length*RH+8;t.h=h;const dash=t.later?' stroke-dasharray="5 4"':'';const fill=t.old?'var(--old)':t.later?'none':'var(--panel)';const stroke=t.later?'var(--faint)':t.n==='forms'?'#5E9E12':'var(--line)';
+return `<g><rect x="${t.x}" y="${t.y}" width="${t.w}" height="${h}" rx="10" fill="${fill}" stroke="${stroke}"${dash}/>
+<text x="${t.x+14}" y="${t.y+22}" font-size="14" font-weight="650" fill="currentColor">${t.n}${t.old?'  ·  exists':''}${t.later?'  ·  later':''}</text>
+<line x1="${t.x}" y1="${t.y+HH}" x2="${t.x+t.w}" y2="${t.y+HH}" stroke="var(--line)"/>
+${t.c.map((c,i)=>`<text x="${t.x+14}" y="${t.y+HH+17+i*RH}" font-size="12" fill="${c.includes('jsonb')?'#5E9E12':'var(--muted)'}" font-family="JetBrains Mono,monospace">${esc(c)}</text>`).join('')}</g>`};
+const body=T.map(box).join('');
+const by=n=>T.find(t=>t.n===n);
+const f=by('forms'),w=by('workspaces'),u=by('users'),v=by('form_versions'),p=by('form_pins'),r=by('responses');
+const rowY=(t,i)=>t.y+HH+13+i*RH;
+const L=(d,lab,lx,ly,dash)=>`<path d="${d}" fill="none" stroke="currentColor" stroke-width="1.3"${dash?' stroke-dasharray="5 4"':''} marker-end="url(#ea)"/>`+(lab?`<text x="${lx}" y="${ly}" font-size="11" fill="var(--muted)" text-anchor="middle">${lab}</text>`:'');
+const lines=[
+L(`M${f.x} ${rowY(f,1)} H${(w.x+w.w+f.x)/2} V${w.y+30} H${w.x+w.w+3}`,'1 : n',260,w.y+22),
+L(`M${f.x} ${rowY(f,9)} H${(u.x+u.w+f.x)/2} V${u.y+30} H${u.x+u.w+3}`,'',0,0),
+L(`M${p.x} ${rowY(p,0)} H${(u.x+u.w+p.x)/2+10} V${u.y+52} H${u.x+u.w+3}`,'',0,0),
+L(`M${v.x} ${rowY(v,1)} H${f.x+f.w+3}`,'n : 1',650,rowY(v,1)-6),
+L(`M${f.x+f.w} ${rowY(f,8)} H${(f.x+f.w+v.x)/2} V${v.y+v.h-14} H${v.x-3}`,'live',650,rowY(f,8)+16),
+L(`M${p.x+p.w/2} ${p.y} V${f.y+f.h+3}`,'',0,0),
+L(`M${r.x+r.w/2} ${r.y} V${v.y+v.h+3}`,'version_id',r.x+r.w/2+44,r.y-14,1)
+].join('');
+document.getElementById('erd').innerHTML=`<defs><marker id="ea" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs><g font-family="Inter,sans-serif">${lines}${body}</g>`;
+
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(document.getElementById(b.dataset.c).textContent);b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1400)}catch(e){b.textContent='Select and copy'}}));
+}
+</script>
+</body>
+</html>

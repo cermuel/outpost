@@ -14,4 +14,6 @@ var (
 	ErrNotWorkspaceMember  = errors.New("Not a member of this workspace")
 	ErrInvalidExpiredToken = errors.New("Invalid or expired token")
 	ErrInviteNotFound      = errors.New("Invite not found")
+	ErrPublicIdExists      = errors.New("Form with this public_id already exists")
+	ErrFormNotFound        = errors.New("Form not found")
 )
