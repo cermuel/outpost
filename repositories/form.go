@@ -102,7 +102,7 @@ func (fr *FormRepository) PublishForm(parent context.Context, id uuid.UUID, work
 
 	_, err = tx.Exec(ctx,
 		`UPDATE forms
-		 SET status = 'published', published_version_id = $2, published_at = now(), updated_by = $3, updated_at = now()
+		 SET status = CASE WHEN status = 'closed' THEN status ELSE 'published' END, published_version_id = $2, published_at = now(), updated_by = $3, updated_at = now()
 		 WHERE id = $1`,
 		id, versionId, userId)
 	if err != nil {
@@ -121,7 +121,7 @@ func (fr *FormRepository) FindByPublicId(parent context.Context, publicId string
 
 	var form dto.PublicForm
 	err := fr.pool.QueryRow(ctx,
-		`SELECT f.public_id, f.title, f.status, f.settings, f.closes_at,
+		`SELECT f.id, v.id, f.public_id, f.title, f.status, f.settings, f.closes_at,
 		        v.schema, v.version,
 		        w.name, w.logo, w.color
 		 FROM forms f
@@ -129,7 +129,7 @@ func (fr *FormRepository) FindByPublicId(parent context.Context, publicId string
 		 JOIN workspaces w ON w.id = f.workspace_id
 		 WHERE f.public_id = $1 AND f.deleted_at IS NULL`,
 		publicId).Scan(
-		&form.PublicID, &form.Title, &form.Status, &form.Settings, &form.ClosesAt,
+		&form.FormID, &form.VersionID, &form.PublicID, &form.Title, &form.Status, &form.Settings, &form.ClosesAt,
 		&form.Schema, &form.Version,
 		&form.Workspace.Name, &form.Workspace.Logo, &form.Workspace.Color,
 	)
@@ -264,6 +264,27 @@ func (fr *FormRepository) UpdateDraft(parent context.Context, id, workspaceId, u
 		return time.Time{}, fmt.Errorf("Error updating form: %w", err)
 	}
 	return updatedAt, nil
+}
+
+func (fr *FormRepository) UpdateSettings(parent context.Context, id, workspaceId, userId uuid.UUID, payload dto.UpdateFormSettingsPayload) (dto.FormSettingsResult, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	var result dto.FormSettingsResult
+	err := fr.pool.QueryRow(ctx,
+		`UPDATE forms
+		 SET settings = $1, closes_at = $2, updated_by = $3,
+		     status = CASE WHEN $4::form_status IS NULL OR status = 'draft' THEN status ELSE $4::form_status END
+		 WHERE id = $5 AND workspace_id = $6 AND deleted_at IS NULL
+		 RETURNING status, closes_at`,
+		payload.Settings, payload.ClosesAt, userId, payload.Status, id, workspaceId).Scan(&result.Status, &result.ClosesAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result, codes.ErrFormNotFound
+	}
+	if err != nil {
+		return result, fmt.Errorf("Error updating form settings: %w", err)
+	}
+	return result, nil
 }
 
 func (fr *FormRepository) SoftDelete(parent context.Context, id, workspaceId uuid.UUID) error {

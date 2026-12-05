@@ -15,6 +15,8 @@ type PublicWorkspace struct {
 }
 
 type PublicForm struct {
+	FormID    uuid.UUID        `json:"-"`
+	VersionID uuid.UUID        `json:"-"`
 	PublicID  string           `json:"public_id"`
 	Title     string           `json:"title"`
 	Status    model.FormStatus `json:"status"`
@@ -47,4 +49,15 @@ type FormSummary struct {
 
 type SaveDraftPayload struct {
 	Draft json.RawMessage `json:"draft" binding:"required"`
+}
+
+type UpdateFormSettingsPayload struct {
+	Settings json.RawMessage   `json:"settings" binding:"required"`
+	ClosesAt *time.Time        `json:"closes_at"`
+	Status   *model.FormStatus `json:"status" binding:"omitempty,oneof=published closed"`
+}
+
+type FormSettingsResult struct {
+	Status   model.FormStatus `json:"status"`
+	ClosesAt *time.Time       `json:"closes_at"`
 }

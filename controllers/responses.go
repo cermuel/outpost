@@ -1,0 +1,258 @@
+package controllers
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"uuid"
+
+	"github.com/cermuel/outpost/codes"
+	"github.com/cermuel/outpost/dto"
+	"github.com/cermuel/outpost/helpers"
+	"github.com/cermuel/outpost/repositories"
+	"github.com/gin-gonic/gin"
+)
+
+type ResponseController struct {
+	formRepo     *repositories.FormRepository
+	responseRepo *repositories.ResponseRepository
+}
+
+func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository) *ResponseController {
+	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo}
+}
+
+func (rc *ResponseController) CreateResponse(c *gin.Context) {
+	var payload dto.CreateResponsePayload
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&payload); err != nil {
+			respondValidationError(c, err)
+			return
+		}
+	}
+
+	form, err := rc.formRepo.FindByPublicId(c.Request.Context(), c.Param("public_id"))
+	if errors.Is(err, codes.ErrFormNotFound) {
+		respondError(c, http.StatusNotFound, "This form doesn't exist")
+		return
+	}
+	if err != nil {
+		log.Printf("Error getting public form: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+	if !helpers.FormIsOpen(string(form.Status), form.ClosesAt) {
+		respondError(c, http.StatusGone, "This form is closed")
+		return
+	}
+
+	id, err := rc.responseRepo.Create(c.Request.Context(), form.FormID, form.VersionID, helpers.BuildResponseMeta(c, payload.Meta))
+	if err != nil {
+		log.Printf("Error creating response: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusCreated, "Response created", gin.H{"id": id, "version": form.Version})
+}
+
+func (rc *ResponseController) UpdateResponse(c *gin.Context) {
+	id, ok := helpers.UUIDParam(c, "id", "Response not found")
+	if !ok {
+		return
+	}
+
+	helpers.LimitBody(c, helpers.MaxAnswersBytes)
+	var payload dto.SaveAnswersPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		if helpers.IsBodyTooLarge(err) {
+			respondError(c, http.StatusRequestEntityTooLarge, "Answers are too large")
+			return
+		}
+		respondValidationError(c, err)
+		return
+	}
+	if !helpers.IsJSONObject(payload.Answers) {
+		respondError(c, http.StatusUnprocessableEntity, "Answers must be an object keyed by field id")
+		return
+	}
+
+	draft, err := rc.responseRepo.FindDraft(c.Request.Context(), id)
+	if errors.Is(err, codes.ErrResponseNotFound) {
+		respondError(c, http.StatusNotFound, "Response not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Error finding response: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+	if draft.SubmittedAt != nil {
+		respondError(c, http.StatusConflict, "This response has already been submitted")
+		return
+	}
+	if !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt) {
+		respondError(c, http.StatusGone, "This form is closed")
+		return
+	}
+
+	err = rc.responseRepo.SaveAnswers(c.Request.Context(), id, payload.Answers)
+	if errors.Is(err, codes.ErrResponseSubmitted) {
+		respondError(c, http.StatusConflict, "This response has already been submitted")
+		return
+	}
+	if err != nil {
+		log.Printf("Error saving answers: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Answers saved", nil)
+}
+
+func (rc *ResponseController) SubmitResponse(c *gin.Context) {
+	id, ok := helpers.UUIDParam(c, "id", "Response not found")
+	if !ok {
+		return
+	}
+
+	helpers.LimitBody(c, helpers.MaxAnswersBytes)
+	var payload dto.SubmitResponsePayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		if helpers.IsBodyTooLarge(err) {
+			respondError(c, http.StatusRequestEntityTooLarge, "Answers are too large")
+			return
+		}
+		respondValidationError(c, err)
+		return
+	}
+	if !helpers.IsJSONObject(payload.Answers) {
+		respondError(c, http.StatusUnprocessableEntity, "Answers must be an object keyed by field id")
+		return
+	}
+
+	draft, err := rc.responseRepo.FindDraft(c.Request.Context(), id)
+	if errors.Is(err, codes.ErrResponseNotFound) {
+		respondError(c, http.StatusNotFound, "Response not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Error finding response: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+	if draft.SubmittedAt != nil {
+		respondError(c, http.StatusConflict, "This response has already been submitted")
+		return
+	}
+	if !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt) {
+		respondError(c, http.StatusGone, "This form is closed")
+		return
+	}
+
+	submittedAt, err := rc.responseRepo.Submit(c.Request.Context(), id, payload.Answers, helpers.BuildResponseMeta(c, payload.Meta))
+	if errors.Is(err, codes.ErrResponseSubmitted) {
+		respondError(c, http.StatusConflict, "This response has already been submitted")
+		return
+	}
+	if err != nil {
+		log.Printf("Error submitting response: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Response submitted", gin.H{"id": id, "submitted_at": submittedAt})
+}
+
+func (rc *ResponseController) GetResponses(c *gin.Context) {
+	workspaceId, ok := inWorkspace(c)
+	if !ok {
+		return
+	}
+
+	var payload dto.ResponseListPayload
+	if err := c.ShouldBindQuery(&payload); err != nil {
+		respondValidationError(c, err)
+		return
+	}
+
+	responses, err := rc.responseRepo.List(c.Request.Context(), workspaceId, payload)
+	if err != nil {
+		log.Printf("Error getting responses: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondList(c, http.StatusOK, "Responses fetched successfully", responses.Data,
+		helpers.PageMeta(responses.Page, responses.Limit, responses.Total))
+}
+
+func (rc *ResponseController) GetResponse(c *gin.Context) {
+	workspaceId, ok := inWorkspace(c)
+	if !ok {
+		return
+	}
+	id, ok := helpers.UUIDParam(c, "id", "Response not found")
+	if !ok {
+		return
+	}
+
+	response, err := rc.responseRepo.FindById(c.Request.Context(), id, workspaceId)
+	if errors.Is(err, codes.ErrResponseNotFound) {
+		respondError(c, http.StatusNotFound, "Response not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Error getting response: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Response fetched successfully", response)
+}
+
+func (rc *ResponseController) DeleteResponse(c *gin.Context) {
+	workspaceId, ok := inWorkspace(c)
+	if !ok {
+		return
+	}
+	id, ok := helpers.UUIDParam(c, "id", "Response not found")
+	if !ok {
+		return
+	}
+
+	deleted, err := rc.responseRepo.Delete(c.Request.Context(), []uuid.UUID{id}, workspaceId)
+	if err != nil {
+		log.Printf("Error deleting response: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+	if deleted == 0 {
+		respondError(c, http.StatusNotFound, "Response not found")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Response deleted", nil)
+}
+
+func (rc *ResponseController) DeleteResponses(c *gin.Context) {
+	workspaceId, ok := inWorkspace(c)
+	if !ok {
+		return
+	}
+
+	var payload dto.DeleteResponsesPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		respondValidationError(c, err)
+		return
+	}
+
+	deleted, err := rc.responseRepo.Delete(c.Request.Context(), helpers.ParseUUIDs(payload.IDs), workspaceId)
+	if err != nil {
+		log.Printf("Error deleting responses: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Responses deleted", gin.H{"deleted": deleted})
+}

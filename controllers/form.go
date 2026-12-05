@@ -234,6 +234,50 @@ func (fc *FormController) UpdateForm(c *gin.Context) {
 	respondSuccess(c, http.StatusOK, "Form saved", gin.H{"updated_at": updatedAt})
 }
 
+const maxSettingsBytes = 16 << 10
+
+func (fc *FormController) UpdateFormSettings(c *gin.Context) {
+	user := middleware.GetUser(c)
+	workspaceId, ok := inWorkspace(c)
+	if !ok || !ManageForms(c) {
+		return
+	}
+	id, ok := formIdParam(c)
+	if !ok {
+		return
+	}
+
+	helpers.LimitBody(c, maxSettingsBytes)
+
+	var payload dto.UpdateFormSettingsPayload
+	if err := c.ShouldBindJSON(&payload); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			respondError(c, http.StatusRequestEntityTooLarge, "These settings are too large to save")
+			return
+		}
+		respondValidationError(c, err)
+		return
+	}
+	if !helpers.IsJSONObject(payload.Settings) {
+		respondError(c, http.StatusUnprocessableEntity, "Settings must be an object")
+		return
+	}
+
+	result, err := fc.formRepo.UpdateSettings(c.Request.Context(), id, workspaceId, user.UserID, payload)
+	if errors.Is(err, codes.ErrFormNotFound) {
+		respondError(c, http.StatusNotFound, "Form not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Error updating form settings: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Settings saved", result)
+}
+
 func (fc *FormController) PublishForm(c *gin.Context) {
 	user := middleware.GetUser(c)
 	workspaceId, ok := inWorkspace(c)

@@ -41,13 +41,3 @@ type FormVersion struct {
 	PublishedBy uuid.UUID       `db:"published_by" json:"published_by"`
 	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
 }
-
-type Response struct {
-	ID          uuid.UUID       `db:"id" json:"id"`
-	FormID      uuid.UUID       `db:"form_id" json:"form_id"`
-	VersionID   uuid.UUID       `db:"version_id" json:"version_id"`
-	Answers     json.RawMessage `db:"answers" json:"answers"`
-	Meta        json.RawMessage `db:"meta" json:"meta"`
-	StartedAt   time.Time       `db:"started_at" json:"started_at"`
-	SubmittedAt *time.Time      `db:"submitted_at" json:"submitted_at"`
-}

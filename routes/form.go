@@ -18,6 +18,7 @@ func FormRoutes(c *gin.Engine, controller *controllers.FormController, tokenServ
 	forms.GET("/trash", controller.GetDeletedForms)
 	forms.GET("/:id", controller.GetForm)
 	forms.PATCH("/:id", controller.UpdateForm)
+	forms.PATCH("/:id/settings", controller.UpdateFormSettings)
 	forms.POST("/:id/publish", controller.PublishForm)
 	forms.DELETE("/:id", controller.DeleteForm)
 	forms.POST("/:id/restore", controller.RestoreForm)

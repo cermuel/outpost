@@ -49,7 +49,9 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		memberRepo := repositories.NewMemberRepository(pool)
 		refreshRepo := repositories.NewRefreshTokenRepo(pool)
 		formRepo := repositories.NewFormRepository(pool)
+		responseRepo := repositories.NewResponseRepository(pool)
 
+		responseController := controllers.NewResponseController(formRepo, responseRepo)
 		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"))
 		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
 		memberController := controllers.NewMemberController(workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, env.App.FrontendUrl, userController, cloudinary)
@@ -59,6 +61,8 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		routes.AuthRoutes(router, userController, tokenService)
 		routes.WorkspaceRoutes(router, workspaceController, tokenService)
 		routes.MemberRoutes(router, memberController, tokenService)
+
+		routes.ResponseRoutes(router, responseController, tokenService)
 	}
 
 	return router
