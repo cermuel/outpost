@@ -53,11 +53,62 @@ type SaveDraftPayload struct {
 
 type UpdateFormSettingsPayload struct {
 	Settings json.RawMessage   `json:"settings" binding:"required"`
-	ClosesAt *time.Time        `json:"closes_at"`
+	ClosesAt *time.Time        `json:"closes_at" binding:"omitempty,gt"`
 	Status   *model.FormStatus `json:"status" binding:"omitempty,oneof=published closed"`
 }
 
 type FormSettingsResult struct {
 	Status   model.FormStatus `json:"status"`
 	ClosesAt *time.Time       `json:"closes_at"`
+}
+
+type FormInsightPayload struct {
+	From *time.Time `form:"from"`
+}
+
+type InsightsBucket struct {
+	Start     time.Time `json:"start"`
+	Visitors  int       `json:"visitors"`
+	Started   int       `json:"started"`
+	Completed int       `json:"completed"`
+}
+
+type InsightsTotals struct {
+	Visitors        int   `json:"visitors"`
+	Started         int   `json:"started"`
+	Completed       int   `json:"completed"`
+	AvgCompletionMs int64 `json:"avg_completion_ms"`
+}
+
+type InsightsPrevious struct {
+	Visitors  int `json:"visitors"`
+	Started   int `json:"started"`
+	Completed int `json:"completed"`
+}
+
+type BreakdownItem struct {
+	Key   string `json:"key"`
+	Value int    `json:"value"`
+}
+
+type FieldReach struct {
+	FieldID string `json:"field_id"`
+	Reached int    `json:"reached"`
+}
+
+type InsightsBreakdown struct {
+	Countries []BreakdownItem `json:"countries"`
+	Devices   []BreakdownItem `json:"devices"`
+	Referrers []BreakdownItem `json:"referrers"`
+	Fields    []FieldReach    `json:"fields"`
+}
+
+type FormInsightsResponse struct {
+	Unit      string             `json:"unit"`
+	From      time.Time          `json:"from"`
+	To        time.Time          `json:"to"`
+	Buckets   []InsightsBucket   `json:"buckets"`
+	Totals    InsightsTotals     `json:"totals"`
+	Previous  *InsightsPrevious  `json:"previous"`
+	Breakdown *InsightsBreakdown `json:"breakdown"`
 }

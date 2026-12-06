@@ -13,6 +13,7 @@ import (
 
 	"github.com/cermuel/outpost/codes"
 	"github.com/cermuel/outpost/dto"
+	"github.com/cermuel/outpost/helpers"
 	"github.com/cermuel/outpost/model"
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
@@ -331,4 +332,162 @@ func (fr *FormRepository) CountActive(parent context.Context, workspaceId uuid.U
 		return 0, fmt.Errorf("Error counting forms: %w", err)
 	}
 	return count, nil
+}
+
+func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID, workspaceId uuid.UUID, payload dto.FormInsightPayload) (dto.FormInsightsResponse, error) {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+
+	start, to, unit := helpers.InsightRange(payload.From)
+	prevStart := start.Add(-to.Sub(start))
+
+	insights := dto.FormInsightsResponse{
+		Unit:      unit,
+		From:      start,
+		To:        to,
+		Previous:  &dto.InsightsPrevious{},
+		Breakdown: &dto.InsightsBreakdown{},
+	}
+
+	grp, gctx := errgroup.WithContext(ctx)
+
+	grp.Go(func() error {
+		var exists bool
+		err := fr.pool.QueryRow(gctx,
+			`SELECT EXISTS (SELECT 1 FROM forms WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL)`,
+			formId, workspaceId).Scan(&exists)
+		if err != nil {
+			return fmt.Errorf("Error checking form: %w", err)
+		}
+		if !exists {
+			return codes.ErrFormNotFound
+		}
+		return nil
+	})
+
+	grp.Go(func() error {
+		t, p := &insights.Totals, insights.Previous
+		err := fr.pool.QueryRow(gctx,
+			`SELECT
+				count(*) FILTER (WHERE started_at >= $2),
+				count(*) FILTER (WHERE started_at >= $2 AND answers <> '{}'::jsonb),
+				count(*) FILTER (WHERE started_at >= $2 AND submitted_at IS NOT NULL),
+				COALESCE(avg((meta->>'duration_ms')::bigint) FILTER (WHERE started_at >= $2 AND submitted_at IS NOT NULL), 0)::bigint,
+				count(*) FILTER (WHERE started_at < $2),
+				count(*) FILTER (WHERE started_at < $2 AND answers <> '{}'::jsonb),
+				count(*) FILTER (WHERE started_at < $2 AND submitted_at IS NOT NULL)
+			 FROM responses
+			 WHERE form_id = $1 AND started_at >= $4 AND started_at < $3`,
+			formId, start, to, prevStart).Scan(
+			&t.Visitors, &t.Started, &t.Completed, &t.AvgCompletionMs,
+			&p.Visitors, &p.Started, &p.Completed,
+		)
+		if err != nil {
+			return fmt.Errorf("Error getting insight totals: %w", err)
+		}
+		return nil
+	})
+
+	grp.Go(func() error {
+		rows, err := fr.pool.Query(gctx,
+			`WITH agg AS (
+				SELECT date_trunc($4, started_at, 'UTC') AS bucket,
+				       count(*) AS visitors,
+				       count(*) FILTER (WHERE answers <> '{}'::jsonb) AS started,
+				       count(*) FILTER (WHERE submitted_at IS NOT NULL) AS completed
+				FROM responses
+				WHERE form_id = $1 AND started_at >= $2 AND started_at < $3
+				GROUP BY 1
+			)
+			SELECT s, COALESCE(a.visitors, 0), COALESCE(a.started, 0), COALESCE(a.completed, 0)
+			FROM generate_series(date_trunc($4, $2::timestamptz, 'UTC'), date_trunc($4, $3::timestamptz, 'UTC'), ('1 ' || $4)::interval) s
+			LEFT JOIN agg a ON a.bucket = s
+			ORDER BY s`,
+			formId, start, to, unit)
+		if err != nil {
+			return fmt.Errorf("Error getting insight buckets: %w", err)
+		}
+		buckets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dto.InsightsBucket])
+		if err != nil {
+			return fmt.Errorf("Error reading insight buckets: %w", err)
+		}
+		if buckets == nil {
+			buckets = []dto.InsightsBucket{}
+		}
+		insights.Buckets = buckets
+		return nil
+	})
+
+	breakdowns := []struct {
+		key  string
+		dest *[]dto.BreakdownItem
+	}{
+		{"country", &insights.Breakdown.Countries},
+		{"device", &insights.Breakdown.Devices},
+		{"ref", &insights.Breakdown.Referrers},
+	}
+	for _, b := range breakdowns {
+		grp.Go(func() error {
+			items, err := fr.insightBreakdown(gctx, formId, b.key, start, to)
+			if err != nil {
+				return err
+			}
+			*b.dest = items
+			return nil
+		})
+	}
+
+	grp.Go(func() error {
+		rows, err := fr.pool.Query(gctx,
+			`SELECT fld.field->>'id', count(r.id)
+			 FROM forms f
+			 JOIN form_versions v ON v.id = f.published_version_id
+			 CROSS JOIN LATERAL jsonb_array_elements(v.schema->'fields') WITH ORDINALITY AS fld(field, pos)
+			 LEFT JOIN responses r ON r.form_id = f.id
+			      AND r.started_at >= $2 AND r.started_at < $3
+			      AND r.answers ? (fld.field->>'id')
+			 WHERE f.id = $1 AND fld.field->>'type' NOT IN ('page_break', 'statement')
+			 GROUP BY fld.field->>'id', fld.pos
+			 ORDER BY fld.pos`,
+			formId, start, to)
+		if err != nil {
+			return fmt.Errorf("Error getting field reach: %w", err)
+		}
+		fields, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dto.FieldReach])
+		if err != nil {
+			return fmt.Errorf("Error reading field reach: %w", err)
+		}
+		if fields == nil {
+			fields = []dto.FieldReach{}
+		}
+		insights.Breakdown.Fields = fields
+		return nil
+	})
+
+	if err := grp.Wait(); err != nil {
+		return dto.FormInsightsResponse{}, err
+	}
+	return insights, nil
+}
+
+func (fr *FormRepository) insightBreakdown(ctx context.Context, formId uuid.UUID, key string, start, to time.Time) ([]dto.BreakdownItem, error) {
+	rows, err := fr.pool.Query(ctx,
+		`SELECT COALESCE(NULLIF(meta->>$2, ''), 'unknown'), count(*)
+		 FROM responses
+		 WHERE form_id = $1 AND started_at >= $3 AND started_at < $4
+		 GROUP BY 1
+		 ORDER BY 2 DESC, 1
+		 LIMIT 10`,
+		formId, key, start, to)
+	if err != nil {
+		return nil, fmt.Errorf("Error getting %s breakdown: %w", key, err)
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[dto.BreakdownItem])
+	if err != nil {
+		return nil, fmt.Errorf("Error reading %s breakdown: %w", key, err)
+	}
+	if items == nil {
+		items = []dto.BreakdownItem{}
+	}
+	return items, nil
 }

@@ -22,5 +22,5 @@ func FormRoutes(c *gin.Engine, controller *controllers.FormController, tokenServ
 	forms.POST("/:id/publish", controller.PublishForm)
 	forms.DELETE("/:id", controller.DeleteForm)
 	forms.POST("/:id/restore", controller.RestoreForm)
-
+	forms.GET("/:id/insights", controller.GetAnalytics)
 }

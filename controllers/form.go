@@ -352,7 +352,6 @@ func (fc *FormController) RestoreForm(c *gin.Context) {
 	respondSuccess(c, http.StatusOK, "Form restored", nil)
 }
 
-// public, no auth
 func (fc *FormController) GetPublicForm(c *gin.Context) {
 	form, err := fc.formRepo.FindByPublicId(c.Request.Context(), c.Param("public_id"))
 	if errors.Is(err, codes.ErrFormNotFound) {
@@ -403,4 +402,34 @@ func (fc *FormController) GetDeletedForms(c *gin.Context) {
 		Limit: forms.Limit,
 		Total: &forms.Total,
 	})
+}
+
+func (fc *FormController) GetAnalytics(c *gin.Context) {
+	workspaceId, ok := inWorkspace(c)
+	if !ok {
+		return
+	}
+	id, ok := helpers.UUIDParam(c, "id", "Form not found")
+	if !ok {
+		return
+	}
+
+	var payload dto.FormInsightPayload
+	if err := c.ShouldBindQuery(&payload); err != nil {
+		respondValidationError(c, err)
+		return
+	}
+
+	insights, err := fc.formRepo.GetAnalytics(c.Request.Context(), id, workspaceId, payload)
+	if errors.Is(err, codes.ErrFormNotFound) {
+		respondError(c, http.StatusNotFound, "Form not found")
+		return
+	}
+	if err != nil {
+		log.Printf("Error getting insights: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Insights fetched successfully", insights)
 }

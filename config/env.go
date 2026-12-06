@@ -55,19 +55,19 @@ func Load() (Config, error) {
 
 	database := getEnv("DATABASE_URL", "")
 	if database == "" {
-		// return generateError("DATABASE_URL is missing")
+		return generateError("DATABASE_URL is missing")
 	}
 
 	redis := getEnv("REDIS_URL", "")
 	if redis == "" {
-		// return generateError("REDIS_URL is missing")
+		return generateError("REDIS_URL is missing")
 	}
 
 	logLevel := getEnv("LOG_LEVEL", "info")
 
 	resend := getEnv("RESEND_API_KEY", "")
 	if resend == "" {
-		// return generateError("RESEND_API_KEY is missing")
+		return generateError("RESEND_API_KEY is missing")
 	} else {
 		startsWith := strings.Split(resend, "_")[0]
 		if startsWith != "re" {
