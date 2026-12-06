@@ -14,6 +14,7 @@ func NewClient(pool *pgxpool.Pool, mailClient *mail.ResendMailer) (*river.Client
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &SendResetMailWorker{resend: mailClient})
 	river.AddWorker(workers, &SendWorkspaceInviteWorker{resend: mailClient})
+	river.AddWorker(workers, &SendOTPMailWorker{resend: mailClient})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:   map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 5}},

@@ -13,6 +13,11 @@ type AuthPayload struct {
 	Password string `json:"password" binding:"min=6,max=72"`
 }
 
+type AuthWithCodePayload struct {
+	Email string `json:"email" binding:"email"`
+	Code  string `json:"code" binding:"min=6,max=6"`
+}
+
 type ForgotPasswordPayload struct {
 	Email string `json:"email" binding:"email"`
 }

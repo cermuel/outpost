@@ -52,7 +52,7 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		responseRepo := repositories.NewResponseRepository(pool)
 
 		responseController := controllers.NewResponseController(formRepo, responseRepo)
-		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"))
+		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), env.App.OTPSecret)
 		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
 		memberController := controllers.NewMemberController(workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, env.App.FrontendUrl, userController, cloudinary)
 		formController := controllers.NewFormController(formRepo, workspaceRepo)

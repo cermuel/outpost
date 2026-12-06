@@ -30,6 +30,7 @@ type AuthController struct {
 	resend       *mail.ResendMailer
 	jobClient    *river.Client[pgx.Tx]
 	frontendUrl  string
+	secret       string
 }
 
 func NewAuthController(
@@ -39,8 +40,9 @@ func NewAuthController(
 	resend *mail.ResendMailer,
 	jobClient *river.Client[pgx.Tx],
 	frontendUrl string,
+	secret string,
 ) *AuthController {
-	return &AuthController{userRepo: userRepo, refreshRepo: refreshRepo, tokenService: tokenService, jobClient: jobClient, frontendUrl: frontendUrl}
+	return &AuthController{userRepo: userRepo, refreshRepo: refreshRepo, tokenService: tokenService, jobClient: jobClient, frontendUrl: frontendUrl, secret: secret}
 }
 
 func (ac *AuthController) Register(c *gin.Context) {
@@ -348,4 +350,129 @@ func (ac *AuthController) Profile(c *gin.Context) {
 		CreatedAt:   profile.CreatedAt,
 	})
 
+}
+
+func (ac *AuthController) RequestOTP(c *gin.Context) {
+	var payload dto.ForgotPasswordPayload
+	payloadErr := c.ShouldBindJSON(&payload)
+	if payloadErr != nil {
+		respondValidationError(c, payloadErr)
+		return
+	}
+
+	user, err := ac.userRepo.FindByEmail(c.Request.Context(), strings.ToLower(strings.TrimSpace(payload.Email)))
+	if errors.Is(err, codes.ErrUserEmailNotFound) {
+		respondSuccess(c, http.StatusOK, "OTP sent to your email", nil)
+		return
+	}
+	if err != nil {
+		log.Printf("Error finding user: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	otp, otpErr := services.GenerateOTP()
+	if otpErr != nil {
+		log.Printf("Error generating OTP: %s", otpErr)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	hashed := services.HashOTP([]byte(ac.secret), otp)
+
+	sendOTPErr := ac.userRepo.SendCode(c.Request.Context(), user.ID, hashed, time.Now().Add(services.OTPTTL))
+	if errors.Is(sendOTPErr, codes.ErrUserEmailNotFound) {
+		respondSuccess(c, http.StatusOK, "OTP sent to your email", nil)
+		return
+	}
+	if sendOTPErr != nil {
+		log.Printf("Error setting otp: %s", sendOTPErr)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	mailErr := helpers.Retry(c.Request.Context(), 3, time.Millisecond*300, func() error {
+		_, err := ac.jobClient.Insert(c.Request.Context(), jobs.SendOTPMailArgs{Email: user.Email, Code: otp}, nil)
+		return err
+	})
+	if mailErr != nil {
+		log.Printf("Error creating mail job for otp code: %s", mailErr)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+	respondSuccess(c, http.StatusOK, "OTP sent to your email", nil)
+}
+
+func (ac *AuthController) LoginWithOTP(c *gin.Context) {
+	var payload dto.AuthWithCodePayload
+	payloadErr := c.ShouldBindJSON(&payload)
+	if payloadErr != nil {
+		respondValidationError(c, payloadErr)
+		return
+	}
+
+	user, err := ac.userRepo.FindUserMemberByEmail(c.Request.Context(), strings.ToLower(strings.TrimSpace(payload.Email)), nil)
+	if errors.Is(err, codes.ErrUserEmailNotFound) {
+		respondError(c, http.StatusBadRequest, "Invalid or Expired Code")
+		return
+	}
+	if err != nil {
+		log.Printf("Error finding user: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	storedCode, codeExpiresAt, attemptErr := ac.userRepo.ConsumeOTPAttempt(c.Request.Context(), user.ID, services.OTPMaxAttempts)
+	if errors.Is(attemptErr, codes.ErrInvalidExpiredToken) {
+		respondError(c, http.StatusBadRequest, "Invalid or Expired Code")
+		return
+	}
+	if attemptErr != nil {
+		log.Printf("Error consuming OTP attempt: %s", attemptErr)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	if !services.CompareOTP([]byte(ac.secret), storedCode, payload.Code) || time.Now().After(codeExpiresAt) {
+		respondError(c, http.StatusBadRequest, "Invalid or Expired Code")
+		return
+	}
+
+	verifyErr := ac.userRepo.VerifyCode(c.Request.Context(), user.ID)
+	if errors.Is(verifyErr, codes.ErrUserEmailNotFound) {
+		respondError(c, http.StatusBadRequest, "Invalid or Expired Code")
+		return
+	}
+	if verifyErr != nil {
+		log.Printf("Error verifying OTP: %s", verifyErr)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	raw, hash := services.NewRefreshToken()
+	expiresAt, refreshErr := ac.refreshRepo.Create(c.Request.Context(), user.ID, hash)
+
+	if refreshErr != nil {
+		log.Printf("Error creating refresh token: %s", refreshErr)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	var member *model.WorkspaceMember
+	if user.WorkspaceID != nil && user.Role != nil {
+		member = &model.WorkspaceMember{
+			WorkspaceID: *user.WorkspaceID,
+			Role:        *user.Role,
+		}
+	} else {
+		member = nil
+	}
+
+	ac.IssuePair(c, "Login successful", model.User{
+		ID:        user.ID,
+		Name:      user.Name,
+		Email:     user.Email,
+		AvatarUrl: user.AvatarUrl,
+		CreatedAt: user.CreatedAt,
+	}, member, dto.Token{Token: raw, ExpiresAt: expiresAt})
 }

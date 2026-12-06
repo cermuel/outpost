@@ -90,6 +90,11 @@ func Load() (Config, error) {
 		return generateError("JWT_SECRET is missing")
 	}
 
+	otpSecret := getEnv("OTP_SECRET", "")
+	if otpSecret == "" {
+		return generateError("OTP_SECRET is missing")
+	}
+
 	cloudinaryCloudname := getEnv("CLOUDINARY_CLOUD_NAME", "")
 	if cloudinaryCloudname == "" {
 		return generateError("CLOUDINARY_CLOUD_NAME is missing")
@@ -119,6 +124,7 @@ func Load() (Config, error) {
 				BaseUrl:     baseUrl,
 				LogLevel:    logLevel,
 				FrontendUrl: frontendUrl,
+				OTPSecret:   otpSecret,
 			},
 			Cors: CorsConfig{
 				Origins: strings.Split(getEnv("ORIGINS", ""), ","),

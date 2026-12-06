@@ -12,6 +12,8 @@ func AuthRoutes(c *gin.Engine, controller *controllers.AuthController, tokenServ
 	auth := route.Group("/auth")
 
 	auth.POST("/", controller.Login)
+	auth.POST("/code/request", controller.RequestOTP)
+	auth.POST("/code/login", controller.LoginWithOTP)
 	auth.POST("/register", controller.Register)
 	auth.POST("/refresh", controller.Refresh)
 	auth.POST("/logout", controller.Logout)

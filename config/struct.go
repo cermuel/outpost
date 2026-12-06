@@ -22,6 +22,7 @@ type AppConfig struct {
 	AppEnv      string
 	LogLevel    string
 	FrontendUrl string
+	OTPSecret   string
 }
 
 type CorsConfig struct {

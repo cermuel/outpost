@@ -47,3 +47,23 @@ func RenderWorkspaceInvite(data WorkspaceInviteData) (string, error) {
 	}
 	return buf.String(), nil
 }
+
+//go:embed templates/otp-mail.html
+var otpHTML string
+
+var otpTmpl = template.Must(template.New("otp").Parse(otpHTML))
+
+type OTPMailData struct {
+	Email     string
+	Code      string
+	ExpiresIn string
+	Year      int
+}
+
+func RenderOTP(d OTPMailData) (string, error) {
+	var buf bytes.Buffer
+	if err := otpTmpl.Execute(&buf, d); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}

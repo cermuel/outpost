@@ -24,13 +24,13 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 	return &UserRepository{pool: pool}
 }
 
-const urlColumns = `id, email, name, avatar_url, created_at, password, reset_token, reset_token_expires_at`
+const userColumns = `id, email, name, avatar_url, created_at, password, reset_token, reset_token_expires_at, email_verified_at, otp_code, otp_expires_at, otp_attempts`
 
 func (r *UserRepository) Create(ctxt context.Context, name string, email string, password string) (model.User, error) {
 	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
 	defer cancel()
 
-	row, _ := r.pool.Query(ctx, `INSERT INTO users (name, email, password) VALUES ($1, $2, $3) RETURNING `+urlColumns+``, name, email, password)
+	row, _ := r.pool.Query(ctx, `INSERT INTO users (name, email, password) VALUES ($1, $2, $3) RETURNING `+userColumns+``, name, email, password)
 
 	user, err := pgx.CollectOneRow(row, pgx.RowToStructByName[model.User])
 
@@ -130,4 +130,65 @@ func (r *UserRepository) ResetPassword(ctxt context.Context, userId uuid.UUID, p
 	}
 
 	return nil
+}
+
+func (r *UserRepository) SendCode(ctxt context.Context, userId uuid.UUID, token string, expiresAt time.Time) error {
+	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+	defer cancel()
+
+	tags, err := r.pool.Exec(ctx, `UPDATE users SET otp_code = $2, otp_expires_at = $3, otp_attempts = 0 WHERE id = $1`, userId, token, expiresAt)
+
+	if err != nil {
+		return err
+	}
+
+	if tags.RowsAffected() == 0 {
+		return codes.ErrUserEmailNotFound
+	}
+
+	return nil
+}
+
+func (r *UserRepository) VerifyCode(ctxt context.Context, userId uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+	defer cancel()
+
+	tags, err := r.pool.Exec(ctx, `UPDATE users SET otp_code = null, otp_expires_at = null, otp_attempts = 0, email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1`, userId)
+
+	if err != nil {
+		return err
+	}
+
+	if tags.RowsAffected() == 0 {
+		return codes.ErrUserEmailNotFound
+	}
+
+	return nil
+}
+
+// ConsumeOTPAttempt atomically uses up one guess and returns the stored code to compare against.
+// Once maxAttempts is reached the code is cleared, so a new one must be requested.
+func (r *UserRepository) ConsumeOTPAttempt(ctxt context.Context, userId uuid.UUID, maxAttempts int) (string, time.Time, error) {
+	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+	defer cancel()
+
+	var code string
+	var expiresAt time.Time
+	err := r.pool.QueryRow(ctx, `
+		UPDATE users u
+		SET otp_attempts = u.otp_attempts + 1,
+		    otp_code = CASE WHEN u.otp_attempts + 1 >= $2 THEN NULL ELSE u.otp_code END,
+		    otp_expires_at = CASE WHEN u.otp_attempts + 1 >= $2 THEN NULL ELSE u.otp_expires_at END
+		FROM (SELECT id, otp_code, otp_expires_at FROM users WHERE id = $1 FOR UPDATE) old
+		WHERE u.id = old.id AND old.otp_code IS NOT NULL AND old.otp_expires_at IS NOT NULL
+		RETURNING old.otp_code, old.otp_expires_at
+	`, userId, maxAttempts).Scan(&code, &expiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", time.Time{}, codes.ErrInvalidExpiredToken
+	}
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("consuming otp attempt: %w", err)
+	}
+
+	return code, expiresAt, nil
 }

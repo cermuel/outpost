@@ -10,6 +10,8 @@ import (
 
 const RefreshTokenTTL = time.Hour * 24 * 30
 const ResetTokenTTL = time.Minute * 10
+const OTPTTL = time.Minute * 10
+const OTPMaxAttempts = 5
 
 func NewRefreshToken() (raw, hash string) {
 	b := make([]byte, 32)
