@@ -4,22 +4,28 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 	"uuid"
 
 	"github.com/cermuel/outpost/codes"
 	"github.com/cermuel/outpost/dto"
 	"github.com/cermuel/outpost/helpers"
+	"github.com/cermuel/outpost/jobs"
+	"github.com/cermuel/outpost/model"
 	"github.com/cermuel/outpost/repositories"
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 )
 
 type ResponseController struct {
 	formRepo     *repositories.FormRepository
 	responseRepo *repositories.ResponseRepository
+	jobClient    *river.Client[pgx.Tx]
 }
 
-func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository) *ResponseController {
-	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo}
+func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository, jobClient *river.Client[pgx.Tx]) *ResponseController {
+	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo, jobClient: jobClient}
 }
 
 func (rc *ResponseController) CreateResponse(c *gin.Context) {
@@ -96,7 +102,7 @@ func (rc *ResponseController) UpdateResponse(c *gin.Context) {
 		return
 	}
 
-	err = rc.responseRepo.SaveAnswers(c.Request.Context(), id, payload.Answers)
+	started, err := rc.responseRepo.SaveAnswers(c.Request.Context(), id, payload.Answers)
 	if errors.Is(err, codes.ErrResponseSubmitted) {
 		respondError(c, http.StatusConflict, "This response has already been submitted")
 		return
@@ -105,6 +111,12 @@ func (rc *ResponseController) UpdateResponse(c *gin.Context) {
 		log.Printf("Error saving answers: %s", err)
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
 		return
+	}
+	if started {
+		helpers.Retry(c.Request.Context(), 3, time.Millisecond*300, func() error {
+			_, err := rc.jobClient.Insert(c.Request.Context(), jobs.StartWorkflowRunArgs{Event: model.TriggerStarted, ResponseId: id, FormId: draft.FormID}, nil)
+			return err
+		})
 	}
 
 	respondSuccess(c, http.StatusOK, "Answers saved", nil)
@@ -160,6 +172,11 @@ func (rc *ResponseController) SubmitResponse(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
 		return
 	}
+
+	helpers.Retry(c.Request.Context(), 3, time.Millisecond*300, func() error {
+		_, err := rc.jobClient.Insert(c.Request.Context(), jobs.StartWorkflowRunArgs{Event: model.TriggerSubmitted, ResponseId: id, FormId: draft.FormID}, nil)
+		return err
+	})
 
 	respondSuccess(c, http.StatusOK, "Response submitted", gin.H{"id": id, "submitted_at": submittedAt})
 }

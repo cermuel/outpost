@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	netmail "net/mail"
+	"strings"
 	"time"
 
 	"github.com/cermuel/outpost/api"
@@ -42,8 +44,12 @@ func (w *ResendMailer) Send(ctx context.Context, email Email) error {
 		{"Content-Type": "application/json"},
 	}
 
+	if email.IdempotencyKey != "" {
+		headers = append(headers, map[string]string{"Idempotency-Key": email.IdempotencyKey})
+	}
+
 	res, err := api.NewPost[ResendResponse](ctx, "https://api.resend.com/emails", resendRequest{
-		From:    w.from,
+		From:    w.sender(email.SenderName),
 		To:      []string{email.To},
 		Subject: email.Subject,
 		HTML:    email.HTML,
@@ -59,4 +65,20 @@ func (w *ResendMailer) Send(ctx context.Context, email Email) error {
 	}
 
 	return nil
+}
+
+// sender keeps the configured from address and swaps in a custom display
+// name. Falls back to the configured value if it can't be parsed.
+func (w *ResendMailer) sender(name string) string {
+	name = strings.Join(strings.Fields(name), " ")
+	if name == "" {
+		return w.from
+	}
+
+	addr, err := netmail.ParseAddress(w.from)
+	if err != nil {
+		return w.from
+	}
+
+	return (&netmail.Address{Name: name, Address: addr.Address}).String()
 }

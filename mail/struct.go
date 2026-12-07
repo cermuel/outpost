@@ -6,4 +6,6 @@ type Email struct {
 	HTML           string
 	Text           string
 	IdempotencyKey string
+	// SenderName replaces the display name of the configured from address.
+	SenderName string
 }

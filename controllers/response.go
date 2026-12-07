@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/cermuel/outpost/dto"
@@ -24,4 +25,13 @@ func respondValidationError(c *gin.Context, err error) {
 
 func respondList(c *gin.Context, code int, message string, data any, meta dto.Meta) {
 	c.JSON(code, dto.SuccessResponse{Message: message, Data: data, Meta: &meta})
+}
+
+func respondGraphError(c *gin.Context, err error) bool {
+	var ge *dto.GraphError
+	if errors.As(err, &ge) {
+		c.JSON(http.StatusBadRequest, dto.ErrorResponse{Error: ge.Message, Details: ge.Details})
+		return true
+	}
+	return false
 }

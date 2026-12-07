@@ -7,13 +7,14 @@ import (
 
 	"github.com/cermuel/outpost/jobs"
 	"github.com/cermuel/outpost/mail"
+	"github.com/cermuel/outpost/repositories"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 )
 
-func NewJobClient(pool *pgxpool.Pool, mail *mail.ResendMailer) (*river.Client[pgx.Tx], error) {
-	client, err := jobs.NewClient(pool, mail)
+func NewJobClient(pool *pgxpool.Pool, mail *mail.ResendMailer, runRepo *repositories.WorkflowRunRepository) (*river.Client[pgx.Tx], error) {
+	client, err := jobs.NewClient(pool, mail, runRepo)
 
 	if err != nil {
 		return nil, err

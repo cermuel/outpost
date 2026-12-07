@@ -190,20 +190,26 @@ func (r *ResponseRepository) FindDraft(parent context.Context, id uuid.UUID) (dt
 	return d, nil
 }
 
-func (r *ResponseRepository) SaveAnswers(parent context.Context, id uuid.UUID, answers json.RawMessage) error {
+func (r *ResponseRepository) SaveAnswers(parent context.Context, id uuid.UUID, answers json.RawMessage) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
-	tag, err := r.pool.Exec(ctx,
-		`UPDATE responses SET answers = $2 WHERE id = $1 AND submitted_at IS NULL`,
-		id, answers)
+	var started bool
+
+	err := r.pool.QueryRow(ctx, `UPDATE responses r
+		SET answers = $2
+		FROM (SELECT answers FROM responses WHERE id = $1 FOR UPDATE) prev
+		WHERE r.id = $1 AND r.submitted_at IS NULL
+		RETURNING prev.answers = '{}'::jsonb AND r.answers <> '{}'::jsonb`, id, answers).Scan(&started)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, codes.ErrResponseSubmitted
+	}
 	if err != nil {
-		return fmt.Errorf("Error saving answers: %w", err)
+		return false, fmt.Errorf("Error saving answers: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return codes.ErrResponseSubmitted
-	}
-	return nil
+
+	return started, nil
 }
 
 func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage) (time.Time, error) {

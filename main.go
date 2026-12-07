@@ -7,6 +7,7 @@ import (
 
 	"github.com/cermuel/outpost/config"
 	"github.com/cermuel/outpost/mail"
+	"github.com/cermuel/outpost/repositories"
 	"github.com/cermuel/outpost/validation"
 )
 
@@ -27,8 +28,9 @@ func main() {
 		log.Fatal(redisErr)
 	}
 
+	runRepo := repositories.NewWorkflowRunRepository(pool)
 	resend := mail.NewResendMailer(env.Mail.ResendApiKey, env.Mail.From)
-	jobClient, jobErr := NewJobClient(pool, resend)
+	jobClient, jobErr := NewJobClient(pool, resend, runRepo)
 	if jobErr != nil {
 		log.Fatal(jobErr.Error())
 	}

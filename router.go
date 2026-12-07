@@ -50,19 +50,22 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		refreshRepo := repositories.NewRefreshTokenRepo(pool)
 		formRepo := repositories.NewFormRepository(pool)
 		responseRepo := repositories.NewResponseRepository(pool)
+		workflowRepo := repositories.NewWorkflowRepository(pool)
 
-		responseController := controllers.NewResponseController(formRepo, responseRepo)
+		responseController := controllers.NewResponseController(formRepo, responseRepo, jobClient)
 		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), env.App.OTPSecret)
 		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
 		memberController := controllers.NewMemberController(workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, env.App.FrontendUrl, userController, cloudinary)
 		formController := controllers.NewFormController(formRepo, workspaceRepo)
+		workflowRunRepo := repositories.NewWorkflowRunRepository(pool)
+		workflowController := controllers.NewWorkflowController(formRepo, workflowRepo, workflowRunRepo, jobClient)
 
 		routes.FormRoutes(router, formController, tokenService)
 		routes.AuthRoutes(router, userController, tokenService)
 		routes.WorkspaceRoutes(router, workspaceController, tokenService)
 		routes.MemberRoutes(router, memberController, tokenService)
-
 		routes.ResponseRoutes(router, responseController, tokenService)
+		routes.WorkflowRoutes(router, workflowController, tokenService)
 	}
 
 	return router
