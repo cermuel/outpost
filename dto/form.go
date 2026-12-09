@@ -100,6 +100,9 @@ type InsightsBreakdown struct {
 	Countries []BreakdownItem `json:"countries"`
 	Devices   []BreakdownItem `json:"devices"`
 	Referrers []BreakdownItem `json:"referrers"`
+	Sources   []BreakdownItem `json:"sources"`
+	Campaigns []BreakdownItem `json:"campaigns"`
+	Links     []InsightsLink  `json:"links"`
 	Fields    []FieldReach    `json:"fields"`
 }
 

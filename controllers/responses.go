@@ -7,6 +7,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/cermuel/outpost/api"
 	"github.com/cermuel/outpost/codes"
 	"github.com/cermuel/outpost/dto"
 	"github.com/cermuel/outpost/helpers"
@@ -21,11 +22,13 @@ import (
 type ResponseController struct {
 	formRepo     *repositories.FormRepository
 	responseRepo *repositories.ResponseRepository
+	fileRepo     *repositories.ResponseFileRepository
+	cloudinary   *api.Cloudinary
 	jobClient    *river.Client[pgx.Tx]
 }
 
-func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository, jobClient *river.Client[pgx.Tx]) *ResponseController {
-	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo, jobClient: jobClient}
+func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository, fileRepo *repositories.ResponseFileRepository, cloudinary *api.Cloudinary, jobClient *river.Client[pgx.Tx]) *ResponseController {
+	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo, fileRepo: fileRepo, cloudinary: cloudinary, jobClient: jobClient}
 }
 
 func (rc *ResponseController) CreateResponse(c *gin.Context) {
@@ -48,7 +51,16 @@ func (rc *ResponseController) CreateResponse(c *gin.Context) {
 		return
 	}
 	if !helpers.FormIsOpen(string(form.Status), form.ClosesAt) {
-		respondError(c, http.StatusGone, "This form is closed")
+		respondClosed(c)
+		return
+	}
+	err = checkGuard(c.Request.Context(), rc.responseRepo, submitGuard(c, form.FormID, form.Settings, payload.Meta.ClientID))
+	if respondBlocked(c, err) {
+		return
+	}
+	if err != nil {
+		log.Printf("Error checking response guard: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
 		return
 	}
 
@@ -98,7 +110,7 @@ func (rc *ResponseController) UpdateResponse(c *gin.Context) {
 		return
 	}
 	if !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt) {
-		respondError(c, http.StatusGone, "This form is closed")
+		respondClosed(c)
 		return
 	}
 
@@ -158,11 +170,19 @@ func (rc *ResponseController) SubmitResponse(c *gin.Context) {
 		return
 	}
 	if !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt) {
-		respondError(c, http.StatusGone, "This form is closed")
+		respondClosed(c)
 		return
 	}
 
-	submittedAt, err := rc.responseRepo.Submit(c.Request.Context(), id, payload.Answers, helpers.BuildResponseMeta(c, payload.Meta))
+	if !rc.filesBelong(c, id, draft.Schema, payload.Answers) {
+		return
+	}
+
+	guard := submitGuard(c, draft.FormID, draft.Settings, payload.Meta.ClientID)
+	submittedAt, err := rc.responseRepo.Submit(c.Request.Context(), id, payload.Answers, helpers.BuildResponseMeta(c, payload.Meta), guard)
+	if respondBlocked(c, err) {
+		return
+	}
 	if errors.Is(err, codes.ErrResponseSubmitted) {
 		respondError(c, http.StatusConflict, "This response has already been submitted")
 		return

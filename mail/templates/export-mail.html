@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="x-apple-disable-message-reformatting" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="supported-color-schemes" content="light dark" />
+    <title>Your {{.FormTitle}} responses</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        supported-color-schemes: light dark;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100% !important;
+        -webkit-text-size-adjust: 100%;
+        -webkit-font-smoothing: antialiased;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      img {
+        border: 0;
+        display: block;
+      }
+      @media (max-width: 600px) {
+        .card {
+          padding: 32px 24px !important;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        .bg {
+          background-color: #141516 !important;
+        }
+        .card {
+          background-color: #1e1f22 !important;
+          border-color: #2a2b2f !important;
+        }
+        .fg {
+          color: #ededef !important;
+        }
+        .muted {
+          color: #8a8f98 !important;
+        }
+        .divider {
+          border-color: #2a2b2f !important;
+        }
+      }
+      [data-ogsc] .bg {
+        background-color: #141516 !important;
+      }
+      [data-ogsc] .card {
+        background-color: #1e1f22 !important;
+        border-color: #2a2b2f !important;
+      }
+      [data-ogsc] .fg {
+        color: #ededef !important;
+      }
+      [data-ogsc] .muted {
+        color: #8a8f98 !important;
+      }
+      [data-ogsc] .divider {
+        border-color: #2a2b2f !important;
+      }
+    </style>
+  </head>
+  <body class="bg" style="margin: 0; padding: 0; background-color: #f9f9fa">
+    <div style="display: none; max-height: 0; overflow: hidden; opacity: 0">
+      Your export of {{.FormTitle}} is attached.
+    </div>
+
+    <table
+      role="presentation"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      border="0"
+      class="bg"
+      style="background-color: #f9f9fa"
+    >
+      <tr>
+        <td align="center" style="padding: 40px 16px">
+          <table
+            role="presentation"
+            width="100%"
+            cellpadding="0"
+            cellspacing="0"
+            border="0"
+            style="
+              max-width: 480px;
+              font-family:
+                &quot;Inter Variable&quot;,
+                Inter,
+                -apple-system,
+                BlinkMacSystemFont,
+                &quot;Segoe UI&quot;,
+                Helvetica,
+                Arial,
+                sans-serif;
+            "
+          >
+            <tr>
+              <td
+                class="card"
+                style="
+                  background-color: #ffffff;
+                  border: 1px solid #e6e6e8;
+                  border-radius: 12px;
+                  padding: 40px;
+                "
+              >
+                <!-- Logo -->
+                <img
+                  src="https://outpost.cermuel.dev/icon-192.png"
+                  width="40"
+                  height="40"
+                  alt="Outpost"
+                  style="width: 40px; height: 40px; border-radius: 10px"
+                />
+
+                <!-- Heading -->
+                <h1
+                  class="fg"
+                  style="
+                    margin: 32px 0 8px 0;
+                    font-size: 22px;
+                    line-height: 28px;
+                    font-weight: 600;
+                    letter-spacing: -0.4px;
+                    color: #222222;
+                  "
+                >
+                  Your export is ready
+                </h1>
+                <p
+                  class="muted"
+                  style="
+                    margin: 0;
+                    font-size: 14px;
+                    line-height: 22px;
+                    color: #6b6f76;
+                  "
+                >
+                  We've attached a CSV of
+                  <span class="fg" style="font-weight: 500; color: #222222"
+                    >{{.Count}} {{if eq .Count 1}}response{{else}}responses{{end}}</span
+                  >
+                  from
+                  <span class="fg" style="font-weight: 500; color: #222222"
+                    >{{.FormTitle}}</span
+                  >.
+                </p>
+
+                <!-- Divider -->
+                <div
+                  class="divider"
+                  style="border-top: 1px solid #e6e6e8; margin: 28px 0 20px 0"
+                ></div>
+
+                <!-- Footnote -->
+                <p
+                  class="muted"
+                  style="
+                    margin: 0;
+                    font-size: 13px;
+                    line-height: 20px;
+                    color: #6b6f76;
+                  "
+                >
+                  The file includes submitted responses only. If you didn't
+                  request this export, you can safely ignore this email.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

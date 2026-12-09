@@ -18,6 +18,11 @@ func NewClient(pool *pgxpool.Pool, mailClient *mail.ResendMailer, runRepo *repos
 	river.AddWorker(workers, &SendOTPMailWorker{resend: mailClient})
 	river.AddWorker(workers, &StartWorkflowRunWorker{pool: pool})
 	river.AddWorker(workers, &AdvanceWorkflowRunWorker{pool: pool, resend: mailClient, runRepo: runRepo})
+	river.AddWorker(workers, &ExportResponsesWorker{
+		formRepo:     repositories.NewFormRepository(pool),
+		responseRepo: repositories.NewResponseRepository(pool),
+		resend:       mailClient,
+	})
 
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues:   map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 5}},

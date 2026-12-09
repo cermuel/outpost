@@ -47,15 +47,30 @@ type ResponseDraft struct {
 	SubmittedAt *time.Time
 	FormStatus  string
 	ClosesAt    *time.Time
+	Settings    json.RawMessage
+}
+
+type SubmitGuard struct {
+	FormID     uuid.UUID
+	Limit      *int
+	OncePer    bool
+	Respondent string
+	ClientID   string
 }
 
 type ClientMeta struct {
-	Timezone  string `json:"timezone" binding:"omitempty,max=64"`
-	Locale    string `json:"locale" binding:"omitempty,max=35"`
-	PageTimes []int  `json:"page_times" binding:"omitempty,max=100,dive,min=0"`
-	Device    string `json:"device" binding:"omitempty,oneof=mobile tablet desktop"`
-	Screen    string `json:"screen" binding:"omitempty,max=20"`
-	Ref       string `json:"ref" binding:"omitempty,max=100"`
+	Timezone    string `json:"timezone" binding:"omitempty,max=64"`
+	Locale      string `json:"locale" binding:"omitempty,max=35"`
+	PageTimes   []int  `json:"page_times" binding:"omitempty,max=100,dive,min=0"`
+	Device      string `json:"device" binding:"omitempty,oneof=mobile tablet desktop"`
+	Screen      string `json:"screen" binding:"omitempty,max=20"`
+	Ref         string `json:"ref" binding:"omitempty,max=100"`
+	ClientID    string `json:"client_id" binding:"omitempty,max=64"`
+	UtmSource   string `json:"utm_source" binding:"omitempty,max=100"`
+	UtmMedium   string `json:"utm_medium" binding:"omitempty,max=100"`
+	UtmCampaign string `json:"utm_campaign" binding:"omitempty,max=100"`
+	UtmTerm     string `json:"utm_term" binding:"omitempty,max=100"`
+	UtmContent  string `json:"utm_content" binding:"omitempty,max=100"`
 }
 
 type CreateResponsePayload struct {

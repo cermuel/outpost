@@ -64,17 +64,20 @@ func BuildResponseMeta(c *gin.Context, m dto.ClientMeta) json.RawMessage {
 	set("device", m.Device)
 	set("screen", m.Screen)
 	set("ref", m.Ref)
+	set("client_id", m.ClientID)
+	set("utm_source", m.UtmSource)
+	set("utm_medium", m.UtmMedium)
+	set("utm_campaign", m.UtmCampaign)
+	set("utm_term", m.UtmTerm)
+	set("utm_content", m.UtmContent)
 	if len(m.PageTimes) > 0 {
 		meta["page_times"] = m.PageTimes
 	}
 
-	ua := c.GetHeader("User-Agent")
-	if len(ua) > 300 {
-		ua = ua[:300]
-	}
-	set("user_agent", ua)
+	set("user_agent", UserAgent(c))
 	set("country", c.GetHeader("CF-IPCountry"))
-	set("ip_hash", services.HashToken(c.ClientIP()))
+	set("ip_hash", services.HashToken(ClientIP(c)))
+	set("respondent", RespondentKey(c))
 
 	raw, _ := json.Marshal(meta)
 	return raw

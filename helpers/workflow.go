@@ -35,6 +35,12 @@ func AnswerValues(value any) []string {
 			out = append(out, AnswerValues(item)...)
 		}
 		return out
+	case map[string]any:
+		if url, ok := v["url"].(string); ok && url != "" {
+			return []string{url}
+		}
+		b, _ := json.Marshal(v)
+		return []string{string(b)}
 	default:
 		b, _ := json.Marshal(v)
 		return []string{string(b)}

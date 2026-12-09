@@ -52,16 +52,21 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		responseRepo := repositories.NewResponseRepository(pool)
 		workflowRepo := repositories.NewWorkflowRepository(pool)
 
-		responseController := controllers.NewResponseController(formRepo, responseRepo, jobClient)
+		responseFileRepo := repositories.NewResponseFileRepository(pool)
+		formLinkRepo := repositories.NewFormLinkRepository(pool)
+
+		responseController := controllers.NewResponseController(formRepo, responseRepo, responseFileRepo, cloudinary, jobClient)
 		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), env.App.OTPSecret)
 		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
 		memberController := controllers.NewMemberController(workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, env.App.FrontendUrl, userController, cloudinary)
-		formController := controllers.NewFormController(formRepo, workspaceRepo)
+		formController := controllers.NewFormController(formRepo, workspaceRepo, responseRepo)
+		formLinkController := controllers.NewFormLinkController(formLinkRepo)
 		workflowRunRepo := repositories.NewWorkflowRunRepository(pool)
 		workflowController := controllers.NewWorkflowController(formRepo, workflowRepo, workflowRunRepo, jobClient)
 		trashController := controllers.NewTrashController(formRepo, responseRepo, workflowRepo, workspaceRepo)
 
 		routes.FormRoutes(router, formController, tokenService)
+		routes.FormLinkRoutes(router, formLinkController, tokenService)
 		routes.AuthRoutes(router, userController, tokenService)
 		routes.WorkspaceRoutes(router, workspaceController, tokenService)
 		routes.MemberRoutes(router, memberController, tokenService)

@@ -23,10 +23,11 @@ const freeFormLimit = 5
 type FormController struct {
 	formRepo      *repositories.FormRepository
 	workspaceRepo *repositories.WorkspaceRepository
+	responseRepo  *repositories.ResponseRepository
 }
 
-func NewFormController(formRepo *repositories.FormRepository, workspaceRepo *repositories.WorkspaceRepository) *FormController {
-	return &FormController{formRepo: formRepo, workspaceRepo: workspaceRepo}
+func NewFormController(formRepo *repositories.FormRepository, workspaceRepo *repositories.WorkspaceRepository, responseRepo *repositories.ResponseRepository) *FormController {
+	return &FormController{formRepo: formRepo, workspaceRepo: workspaceRepo, responseRepo: responseRepo}
 }
 
 func inWorkspace(c *gin.Context) (uuid.UUID, bool) {
@@ -263,6 +264,10 @@ func (fc *FormController) UpdateFormSettings(c *gin.Context) {
 		respondError(c, http.StatusUnprocessableEntity, "Settings must be an object")
 		return
 	}
+	if msg := helpers.ValidateFormSettings(payload.Settings); msg != "" {
+		respondError(c, http.StatusUnprocessableEntity, msg)
+		return
+	}
 
 	result, err := fc.formRepo.UpdateSettings(c.Request.Context(), id, workspaceId, user.UserID, payload)
 	if errors.Is(err, codes.ErrFormNotFound) {
@@ -340,12 +345,18 @@ func (fc *FormController) GetPublicForm(c *gin.Context) {
 		return
 	}
 
-	closed := form.Status == model.Closed || (form.ClosesAt != nil && form.ClosesAt.Before(time.Now()))
-	if closed {
+	reason, err := fc.closedReason(c, form)
+	if err != nil {
+		log.Printf("Error checking public form limit: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+	if reason != "" {
 		respondSuccess(c, http.StatusOK, "This form is closed", gin.H{
 			"public_id": form.PublicID,
 			"title":     form.Title,
 			"closed":    true,
+			"reason":    reason,
 			"settings":  form.Settings,
 		})
 		return
@@ -382,4 +393,19 @@ func (fc *FormController) GetAnalytics(c *gin.Context) {
 	}
 
 	respondSuccess(c, http.StatusOK, "Insights fetched successfully", insights)
+}
+
+func (fc *FormController) closedReason(c *gin.Context, form dto.PublicForm) (string, error) {
+	if form.Status == model.Closed || (form.ClosesAt != nil && form.ClosesAt.Before(time.Now())) {
+		return ReasonClosed, nil
+	}
+	limit := helpers.ParseFormSettings(form.Settings).ResponseLimit
+	if limit == nil {
+		return "", nil
+	}
+	reached, err := fc.responseRepo.LimitReached(c.Request.Context(), form.FormID, *limit)
+	if err != nil || !reached {
+		return "", err
+	}
+	return ReasonLimitReached, nil
 }

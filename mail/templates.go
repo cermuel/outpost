@@ -67,3 +67,22 @@ func RenderOTP(d OTPMailData) (string, error) {
 	}
 	return buf.String(), nil
 }
+
+//go:embed templates/export-mail.html
+var exportHTML string
+
+var exportTmpl = template.Must(template.New("export").Parse(exportHTML))
+
+type ExportMailData struct {
+	FormTitle string
+	Count     int
+	Year      int
+}
+
+func RenderExport(d ExportMailData) (string, error) {
+	var buf bytes.Buffer
+	if err := exportTmpl.Execute(&buf, d); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}

@@ -481,6 +481,8 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 		{"country", &insights.Breakdown.Countries},
 		{"device", &insights.Breakdown.Devices},
 		{"ref", &insights.Breakdown.Referrers},
+		{"utm_source", &insights.Breakdown.Sources},
+		{"utm_campaign", &insights.Breakdown.Campaigns},
 	}
 	for _, b := range breakdowns {
 		grp.Go(func() error {
@@ -492,6 +494,15 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 			return nil
 		})
 	}
+
+	grp.Go(func() error {
+		links, err := fr.insightLinks(gctx, formId, start, to)
+		if err != nil {
+			return err
+		}
+		insights.Breakdown.Links = links
+		return nil
+	})
 
 	grp.Go(func() error {
 		rows, err := fr.pool.Query(gctx,

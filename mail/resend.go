@@ -30,11 +30,12 @@ func NewResendMailer(apiKey string, from string) *ResendMailer {
 }
 
 type resendRequest struct {
-	From    string   `json:"from"`
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	HTML    string   `json:"html,omitempty"`
-	Text    string   `json:"text,omitempty"`
+	From        string       `json:"from"`
+	To          []string     `json:"to"`
+	Subject     string       `json:"subject"`
+	HTML        string       `json:"html,omitempty"`
+	Text        string       `json:"text,omitempty"`
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 func (w *ResendMailer) Send(ctx context.Context, email Email) error {
@@ -49,11 +50,12 @@ func (w *ResendMailer) Send(ctx context.Context, email Email) error {
 	}
 
 	res, err := api.NewPost[ResendResponse](ctx, "https://api.resend.com/emails", resendRequest{
-		From:    w.sender(email.SenderName),
-		To:      []string{email.To},
-		Subject: email.Subject,
-		HTML:    email.HTML,
-		Text:    email.Text,
+		From:        w.sender(email.SenderName),
+		To:          []string{email.To},
+		Subject:     email.Subject,
+		HTML:        email.HTML,
+		Text:        email.Text,
+		Attachments: email.Attachments,
 	}, api.RequestOptions{MaxRetries: 3, Headers: &headers})
 
 	if err != nil {

@@ -251,12 +251,12 @@ func (r *ResponseRepository) FindDraft(parent context.Context, id uuid.UUID) (dt
 
 	var d dto.ResponseDraft
 	err := r.pool.QueryRow(ctx,
-		`SELECT r.id, r.form_id, v.schema, r.submitted_at, f.status, f.closes_at
+		`SELECT r.id, r.form_id, v.schema, r.submitted_at, f.status, f.closes_at, f.settings
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
 		 JOIN form_versions v ON v.id = r.version_id
 		 WHERE r.id = $1 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
-		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.ClosesAt)
+		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.ClosesAt, &d.Settings)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.ResponseDraft{}, codes.ErrResponseNotFound
 	}
@@ -288,12 +288,22 @@ func (r *ResponseRepository) SaveAnswers(parent context.Context, id uuid.UUID, a
 	return started, nil
 }
 
-func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage) (time.Time, error) {
+func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage, guard dto.SubmitGuard) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("Error starting transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	if err := checkSubmitGuard(ctx, tx, guard); err != nil {
+		return time.Time{}, err
+	}
+
 	var submittedAt time.Time
-	err := r.pool.QueryRow(ctx,
+	err = tx.QueryRow(ctx,
 		`UPDATE responses
 		 SET answers = $2,
 		     meta = meta || $3::jsonb || jsonb_build_object(
@@ -308,5 +318,29 @@ func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answer
 	if err != nil {
 		return time.Time{}, fmt.Errorf("Error submitting response: %w", err)
 	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return time.Time{}, fmt.Errorf("Error committing transaction: %w", err)
+	}
 	return submittedAt, nil
+}
+
+func (r *ResponseRepository) ListForExport(parent context.Context, formId uuid.UUID) ([]dto.ResponseSummary, error) {
+	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
+	defer cancel()
+
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, form_id, version_id, answers, started_at, submitted_at, deleted_at
+		 FROM responses
+		 WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL
+		 ORDER BY submitted_at ASC, id`,
+		formId)
+	if err != nil {
+		return nil, fmt.Errorf("Error listing responses for export: %w", err)
+	}
+	responses, err := pgx.CollectRows(rows, pgx.RowToStructByName[dto.ResponseSummary])
+	if err != nil {
+		return nil, fmt.Errorf("Error reading responses for export: %w", err)
+	}
+	return responses, nil
 }

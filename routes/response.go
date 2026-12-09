@@ -14,6 +14,10 @@ func ResponseRoutes(c *gin.Engine, controller *controllers.ResponseController, t
 	public.POST("/forms/:public_id/responses", controller.CreateResponse)
 	public.PATCH("/responses/:id", controller.UpdateResponse)
 	public.POST("/responses/:id/submit", controller.SubmitResponse)
+	public.POST("/responses/:id/files", controller.UploadFile)
+	public.DELETE("/responses/:id/files/:file_id", controller.DeleteFile)
+
+	route.POST("/forms/:id/export", middleware.Auth(tokenService), controller.ExportResponses)
 
 	responses := route.Group("/responses", middleware.Auth(tokenService))
 	responses.GET("", controller.GetResponses)
