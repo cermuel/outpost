@@ -50,6 +50,7 @@ type WorkflowSummary struct {
 	UpdatedBy *uuid.UUID            `db:"updated_by" json:"updated_by"`
 	CreatedAt time.Time             `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time             `db:"updated_at" json:"updated_at"`
+	DeletedAt *time.Time            `db:"deleted_at" json:"deleted_at"`
 }
 
 type TriggerConfig struct {

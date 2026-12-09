@@ -84,8 +84,8 @@ func summarizeDraft(raw json.RawMessage) (string, int, error) {
 
 const maxDraftBytes = 512 << 10
 
-func (fc *FormController) underFormLimit(c *gin.Context, workspaceId uuid.UUID) bool {
-	workspace, err := fc.workspaceRepo.FindById(c.Request.Context(), workspaceId)
+func underFormLimit(c *gin.Context, workspaceRepo *repositories.WorkspaceRepository, formRepo *repositories.FormRepository, workspaceId uuid.UUID, adding int) bool {
+	workspace, err := workspaceRepo.FindById(c.Request.Context(), workspaceId)
 	if err != nil {
 		log.Printf("Error getting workspace: %s", err)
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
@@ -95,13 +95,13 @@ func (fc *FormController) underFormLimit(c *gin.Context, workspaceId uuid.UUID) 
 		return true
 	}
 
-	count, err := fc.formRepo.CountActive(c.Request.Context(), workspaceId)
+	count, err := formRepo.CountActive(c.Request.Context(), workspaceId)
 	if err != nil {
 		log.Printf("Error counting forms: %s", err)
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
 		return false
 	}
-	if count >= freeFormLimit {
+	if count+adding > freeFormLimit {
 		respondError(c, http.StatusPaymentRequired, "You've reached the 5 form limit on the free plan. Upgrade to create more.")
 		return false
 	}
@@ -161,7 +161,7 @@ func (fc *FormController) GetForm(c *gin.Context) {
 func (fc *FormController) CreateForm(c *gin.Context) {
 	user := middleware.GetUser(c)
 	workspaceId, ok := inWorkspace(c)
-	if !ok || !ManageForms(c) || !fc.underFormLimit(c, workspaceId) {
+	if !ok || !ManageForms(c) || !underFormLimit(c, fc.workspaceRepo, fc.formRepo, workspaceId, 1) {
 		return
 	}
 
@@ -328,30 +328,6 @@ func (fc *FormController) DeleteForm(c *gin.Context) {
 	respondSuccess(c, http.StatusOK, "Form moved to trash", nil)
 }
 
-func (fc *FormController) RestoreForm(c *gin.Context) {
-	workspaceId, ok := inWorkspace(c)
-	if !ok || !ManageWorkspace(c, workspaceId) || !fc.underFormLimit(c, workspaceId) {
-		return
-	}
-	id, ok := formIdParam(c)
-	if !ok {
-		return
-	}
-
-	err := fc.formRepo.Restore(c.Request.Context(), id, workspaceId)
-	if errors.Is(err, codes.ErrFormNotFound) {
-		respondError(c, http.StatusNotFound, "Form not found in trash")
-		return
-	}
-	if err != nil {
-		log.Printf("Error restoring form: %s", err)
-		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
-		return
-	}
-
-	respondSuccess(c, http.StatusOK, "Form restored", nil)
-}
-
 func (fc *FormController) GetPublicForm(c *gin.Context) {
 	form, err := fc.formRepo.FindByPublicId(c.Request.Context(), c.Param("public_id"))
 	if errors.Is(err, codes.ErrFormNotFound) {
@@ -376,32 +352,6 @@ func (fc *FormController) GetPublicForm(c *gin.Context) {
 	}
 
 	respondSuccess(c, http.StatusOK, "Form fetched successfully", form)
-}
-
-func (fc *FormController) GetDeletedForms(c *gin.Context) {
-	workspaceId, ok := inWorkspace(c)
-	if !ok || !ManageForms(c) {
-		return
-	}
-
-	var payload dto.FormListPayload
-	if err := c.ShouldBindQuery(&payload); err != nil {
-		respondValidationError(c, err)
-		return
-	}
-
-	forms, err := fc.formRepo.GetForms(c.Request.Context(), workspaceId, payload, true)
-	if err != nil {
-		log.Printf("Error getting deleted forms: %s", err)
-		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
-		return
-	}
-
-	respondList(c, http.StatusOK, "Deleted forms fetched successfully", forms.Data, dto.Meta{
-		Page:  &forms.Page,
-		Limit: forms.Limit,
-		Total: &forms.Total,
-	})
 }
 
 func (fc *FormController) GetAnalytics(c *gin.Context) {

@@ -193,7 +193,7 @@ func (rc *ResponseController) GetResponses(c *gin.Context) {
 		return
 	}
 
-	responses, err := rc.responseRepo.List(c.Request.Context(), workspaceId, payload)
+	responses, err := rc.responseRepo.List(c.Request.Context(), workspaceId, payload, false)
 	if err != nil {
 		log.Printf("Error getting responses: %s", err)
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
@@ -249,7 +249,7 @@ func (rc *ResponseController) DeleteResponse(c *gin.Context) {
 		return
 	}
 
-	respondSuccess(c, http.StatusOK, "Response deleted", nil)
+	respondSuccess(c, http.StatusOK, "Response moved to trash", nil)
 }
 
 func (rc *ResponseController) DeleteResponses(c *gin.Context) {
@@ -271,5 +271,5 @@ func (rc *ResponseController) DeleteResponses(c *gin.Context) {
 		return
 	}
 
-	respondSuccess(c, http.StatusOK, "Responses deleted", gin.H{"deleted": deleted})
+	respondSuccess(c, http.StatusOK, "Responses moved to trash", gin.H{"deleted": deleted})
 }

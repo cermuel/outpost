@@ -51,7 +51,7 @@ func (r *ResponseRepository) FindById(parent context.Context, id uuid.UUID, work
 		`SELECT r.id, r.form_id, r.version_id, r.answers, r.meta, r.started_at, r.submitted_at
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
-		 WHERE r.id = $1 AND f.workspace_id = $2 AND f.deleted_at IS NULL`,
+		 WHERE r.id = $1 AND f.workspace_id = $2 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
 		id, workspaceId)
 
 	response, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[model.Response])
@@ -66,11 +66,11 @@ func (r *ResponseRepository) FindById(parent context.Context, id uuid.UUID, work
 	return response, nil
 }
 
-func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID, params dto.ResponseListPayload) (dto.PaginationResponse[dto.ResponseSummary], error) {
+func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID, params dto.ResponseListPayload, trashed bool) (dto.PaginationResponse[dto.ResponseSummary], error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
-	const cols = `r.id, r.form_id, r.version_id, r.answers, r.started_at, r.submitted_at`
+	const cols = `r.id, r.form_id, r.version_id, r.answers, r.started_at, r.submitted_at, r.deleted_at`
 
 	limit := min(params.Limit, 100)
 	if limit < 1 {
@@ -83,8 +83,12 @@ func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID,
 		order = "ASC"
 	}
 	sort := "r.submitted_at"
-	if params.Sort == "started_at" {
-		sort = "r.started_at"
+	if trashed {
+		sort = "r.deleted_at"
+	}
+	switch params.Sort {
+	case "started_at", "submitted_at", "deleted_at":
+		sort = "r." + params.Sort
 	}
 
 	var args []any
@@ -96,6 +100,11 @@ func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID,
 	where := ` FROM responses r JOIN forms f ON f.id = r.form_id
 		WHERE f.workspace_id = ` + arg(workspaceId) + `
 		AND f.deleted_at IS NULL`
+	if trashed {
+		where += ` AND r.deleted_at IS NOT NULL`
+	} else {
+		where += ` AND r.deleted_at IS NULL`
+	}
 	if params.FormId != "" {
 		where += ` AND r.form_id = ` + arg(params.FormId) + `::uuid`
 	}
@@ -145,12 +154,79 @@ func (r *ResponseRepository) Delete(parent context.Context, ids []uuid.UUID, wor
 	defer cancel()
 
 	tag, err := r.pool.Exec(ctx,
-		`DELETE FROM responses r
-		 USING forms f
-		 WHERE r.form_id = f.id AND f.workspace_id = $1 AND r.id = ANY($2)`,
+		`UPDATE responses r
+		 SET deleted_at = now()
+		 FROM forms f
+		 WHERE r.form_id = f.id AND f.workspace_id = $1 AND r.id = ANY($2) AND r.deleted_at IS NULL`,
 		workspaceId, ids)
 	if err != nil {
 		return 0, fmt.Errorf("Error deleting responses: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (r *ResponseRepository) Restore(parent context.Context, ids []uuid.UUID, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE responses r
+		 SET deleted_at = NULL
+		 FROM forms f
+		 WHERE r.form_id = f.id AND f.workspace_id = $1 AND f.deleted_at IS NULL
+		 AND r.id = ANY($2) AND r.deleted_at IS NOT NULL`,
+		workspaceId, ids)
+	if err != nil {
+		return 0, fmt.Errorf("Error restoring responses: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (r *ResponseRepository) RestoreAll(parent context.Context, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := r.pool.Exec(ctx,
+		`UPDATE responses r
+		 SET deleted_at = NULL
+		 FROM forms f
+		 WHERE r.form_id = f.id AND f.workspace_id = $1 AND f.deleted_at IS NULL
+		 AND r.deleted_at IS NOT NULL`,
+		workspaceId)
+	if err != nil {
+		return 0, fmt.Errorf("Error restoring responses: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (r *ResponseRepository) Purge(parent context.Context, ids []uuid.UUID, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM responses r
+		 USING forms f
+		 WHERE r.form_id = f.id AND f.workspace_id = $1 AND f.deleted_at IS NULL
+		 AND r.id = ANY($2) AND r.deleted_at IS NOT NULL`,
+		workspaceId, ids)
+	if err != nil {
+		return 0, fmt.Errorf("Error purging responses: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (r *ResponseRepository) PurgeAll(parent context.Context, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+
+	tag, err := r.pool.Exec(ctx,
+		`DELETE FROM responses r
+		 USING forms f
+		 WHERE r.form_id = f.id AND f.workspace_id = $1 AND f.deleted_at IS NULL
+		 AND r.deleted_at IS NOT NULL`,
+		workspaceId)
+	if err != nil {
+		return 0, fmt.Errorf("Error purging responses: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -161,7 +237,7 @@ func (r *ResponseRepository) CountByForm(parent context.Context, formId uuid.UUI
 
 	var count int64
 	err := r.pool.QueryRow(ctx,
-		`SELECT COUNT(*) FROM responses WHERE form_id = $1 AND submitted_at IS NOT NULL`,
+		`SELECT COUNT(*) FROM responses WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL`,
 		formId).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("Error counting responses: %w", err)
@@ -179,7 +255,7 @@ func (r *ResponseRepository) FindDraft(parent context.Context, id uuid.UUID) (dt
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
 		 JOIN form_versions v ON v.id = r.version_id
-		 WHERE r.id = $1 AND f.deleted_at IS NULL`,
+		 WHERE r.id = $1 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
 		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.ClosesAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.ResponseDraft{}, codes.ErrResponseNotFound

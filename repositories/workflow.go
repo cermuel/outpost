@@ -59,7 +59,9 @@ func (wr *WorkflowRepository) FindById(parent context.Context, id uuid.UUID, for
 	return workflow, nil
 }
 
-const summaryCols = `id, form_id, name, trigger, enabled, created_by, updated_by, created_at, updated_at`
+const summaryCols = `id, form_id, name, trigger, enabled, created_by, updated_by, created_at, updated_at, deleted_at`
+
+const trashedSummaryCols = `w.id, w.form_id, w.name, w.trigger, w.enabled, w.created_by, w.updated_by, w.created_at, w.updated_at, w.deleted_at`
 
 func (wr *WorkflowRepository) FindByForm(parent context.Context, formId uuid.UUID, workspaceId uuid.UUID, params dto.PaginationPayload) (dto.PaginationResponse[dto.WorkflowSummary], error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
@@ -217,4 +219,150 @@ func (wr *WorkflowRepository) Delete(parent context.Context, userId uuid.UUID, i
 	}
 
 	return nil
+}
+
+func (wr *WorkflowRepository) ListTrashed(parent context.Context, workspaceId uuid.UUID, params dto.PaginationPayload) (dto.PaginationResponse[dto.WorkflowSummary], error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	var zero dto.PaginationResponse[dto.WorkflowSummary]
+	var workflows []dto.WorkflowSummary
+	var total int64
+
+	limit := min(params.Limit, 100)
+	if limit < 1 {
+		limit = 20
+	}
+	page := max(params.Page, 1)
+
+	order := "DESC"
+	if strings.EqualFold(params.Order, "asc") {
+		order = "ASC"
+	}
+
+	search := strings.TrimSpace(params.Search)
+
+	from := `
+		FROM workflows w
+		JOIN forms f ON f.id = w.form_id
+		WHERE w.workspace_id = $1 AND w.deleted_at IS NOT NULL AND f.deleted_at IS NULL
+		AND strpos(lower(w.name), lower($2::text)) > 0`
+
+	query := `SELECT ` + trashedSummaryCols + from + `
+		ORDER BY w.deleted_at ` + order + `, w.id
+		LIMIT $3 OFFSET $4`
+
+	grp, gctx := errgroup.WithContext(ctx)
+
+	grp.Go(func() error {
+		rows, err := wr.pool.Query(gctx, query, workspaceId, search, limit, (page-1)*limit)
+		if err != nil {
+			return fmt.Errorf("listing trashed workflows: %w", err)
+		}
+		workflows, err = pgx.CollectRows(rows, pgx.RowToStructByName[dto.WorkflowSummary])
+		if err != nil {
+			return fmt.Errorf("reading trashed workflows: %w", err)
+		}
+		return nil
+	})
+
+	grp.Go(func() error {
+		if err := wr.pool.QueryRow(gctx, `SELECT COUNT(*) `+from, workspaceId, search).Scan(&total); err != nil {
+			return fmt.Errorf("counting trashed workflows: %w", err)
+		}
+		return nil
+	})
+
+	if err := grp.Wait(); err != nil {
+		return zero, err
+	}
+
+	if workflows == nil {
+		workflows = []dto.WorkflowSummary{}
+	}
+
+	return dto.PaginationResponse[dto.WorkflowSummary]{
+		Data:  workflows,
+		Limit: limit,
+		Page:  page,
+		Total: total,
+	}, nil
+}
+
+func (wr *WorkflowRepository) Restore(parent context.Context, userId uuid.UUID, id uuid.UUID, workspaceId uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := wr.pool.Exec(ctx, `UPDATE workflows w SET
+		updated_by = $3,
+		updated_at = now(),
+		deleted_at = NULL
+	FROM forms f
+	WHERE w.form_id = f.id AND f.deleted_at IS NULL
+	AND w.id = $1 AND w.workspace_id = $2 AND w.deleted_at IS NOT NULL`, id, workspaceId, userId)
+
+	if err != nil {
+		return fmt.Errorf("Error restoring workflow: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return codes.ErrWorkflowNotFound
+	}
+
+	return nil
+}
+
+func (wr *WorkflowRepository) RestoreAll(parent context.Context, userId uuid.UUID, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := wr.pool.Exec(ctx, `UPDATE workflows w SET
+		updated_by = $2,
+		updated_at = now(),
+		deleted_at = NULL
+	FROM forms f
+	WHERE w.form_id = f.id AND f.deleted_at IS NULL
+	AND w.workspace_id = $1 AND w.deleted_at IS NOT NULL`, workspaceId, userId)
+
+	if err != nil {
+		return 0, fmt.Errorf("Error restoring workflows: %w", err)
+	}
+
+	return tag.RowsAffected(), nil
+}
+
+func (wr *WorkflowRepository) Purge(parent context.Context, id uuid.UUID, workspaceId uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := wr.pool.Exec(ctx, `DELETE FROM workflows w
+	USING forms f
+	WHERE w.form_id = f.id AND f.deleted_at IS NULL
+	AND w.id = $1 AND w.workspace_id = $2 AND w.deleted_at IS NOT NULL`, id, workspaceId)
+
+	if err != nil {
+		return fmt.Errorf("Error purging workflow: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return codes.ErrWorkflowNotFound
+	}
+
+	return nil
+}
+
+func (wr *WorkflowRepository) PurgeAll(parent context.Context, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+
+	tag, err := wr.pool.Exec(ctx, `DELETE FROM workflows w
+	USING forms f
+	WHERE w.form_id = f.id AND f.deleted_at IS NULL
+	AND w.workspace_id = $1 AND w.deleted_at IS NOT NULL`, workspaceId)
+
+	if err != nil {
+		return 0, fmt.Errorf("Error purging workflows: %w", err)
+	}
+
+	return tag.RowsAffected(), nil
 }

@@ -59,6 +59,7 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		formController := controllers.NewFormController(formRepo, workspaceRepo)
 		workflowRunRepo := repositories.NewWorkflowRunRepository(pool)
 		workflowController := controllers.NewWorkflowController(formRepo, workflowRepo, workflowRunRepo, jobClient)
+		trashController := controllers.NewTrashController(formRepo, responseRepo, workflowRepo, workspaceRepo)
 
 		routes.FormRoutes(router, formController, tokenService)
 		routes.AuthRoutes(router, userController, tokenService)
@@ -66,6 +67,7 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		routes.MemberRoutes(router, memberController, tokenService)
 		routes.ResponseRoutes(router, responseController, tokenService)
 		routes.WorkflowRoutes(router, workflowController, tokenService)
+		routes.TrashRoutes(router, trashController, tokenService)
 	}
 
 	return router

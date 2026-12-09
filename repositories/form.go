@@ -184,7 +184,7 @@ func (fr *FormRepository) GetForms(ctxt context.Context, workspaceId uuid.UUID, 
 
 	where := `
 		WHERE workspace_id = ` + addArg(workspaceId) + `
-		AND strpos(lower(title), lower(` + addArg(search) + `::text)) > 0 AND deleted_at IS null`
+		AND strpos(lower(title), lower(` + addArg(search) + `::text)) > 0`
 
 	if trashed {
 		where += ` AND deleted_at IS NOT NULL`
@@ -334,6 +334,62 @@ func (fr *FormRepository) CountActive(parent context.Context, workspaceId uuid.U
 	return count, nil
 }
 
+func (fr *FormRepository) CountTrashed(parent context.Context, workspaceId uuid.UUID) (int, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	var count int
+	err := fr.pool.QueryRow(ctx,
+		`SELECT COUNT(*) FROM forms WHERE workspace_id = $1 AND deleted_at IS NOT NULL`,
+		workspaceId).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("Error counting trashed forms: %w", err)
+	}
+	return count, nil
+}
+
+func (fr *FormRepository) RestoreAll(parent context.Context, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	tag, err := fr.pool.Exec(ctx,
+		`UPDATE forms SET deleted_at = NULL WHERE workspace_id = $1 AND deleted_at IS NOT NULL`,
+		workspaceId)
+	if err != nil {
+		return 0, fmt.Errorf("Error restoring forms: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+func (fr *FormRepository) Purge(parent context.Context, id, workspaceId uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+
+	tag, err := fr.pool.Exec(ctx,
+		`DELETE FROM forms WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NOT NULL`,
+		id, workspaceId)
+	if err != nil {
+		return fmt.Errorf("Error purging form: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return codes.ErrFormNotFound
+	}
+	return nil
+}
+
+func (fr *FormRepository) PurgeAll(parent context.Context, workspaceId uuid.UUID) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+
+	tag, err := fr.pool.Exec(ctx,
+		`DELETE FROM forms WHERE workspace_id = $1 AND deleted_at IS NOT NULL`,
+		workspaceId)
+	if err != nil {
+		return 0, fmt.Errorf("Error purging forms: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID, workspaceId uuid.UUID, payload dto.FormInsightPayload) (dto.FormInsightsResponse, error) {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
@@ -377,7 +433,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 				count(*) FILTER (WHERE started_at < $2 AND answers <> '{}'::jsonb),
 				count(*) FILTER (WHERE started_at < $2 AND submitted_at IS NOT NULL)
 			 FROM responses
-			 WHERE form_id = $1 AND started_at >= $4 AND started_at < $3`,
+			 WHERE form_id = $1 AND deleted_at IS NULL AND started_at >= $4 AND started_at < $3`,
 			formId, start, to, prevStart).Scan(
 			&t.Visitors, &t.Started, &t.Completed, &t.AvgCompletionMs,
 			&p.Visitors, &p.Started, &p.Completed,
@@ -396,7 +452,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 				       count(*) FILTER (WHERE answers <> '{}'::jsonb) AS started,
 				       count(*) FILTER (WHERE submitted_at IS NOT NULL) AS completed
 				FROM responses
-				WHERE form_id = $1 AND started_at >= $2 AND started_at < $3
+				WHERE form_id = $1 AND deleted_at IS NULL AND started_at >= $2 AND started_at < $3
 				GROUP BY 1
 			)
 			SELECT s, COALESCE(a.visitors, 0), COALESCE(a.started, 0), COALESCE(a.completed, 0)
@@ -443,7 +499,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 			 FROM forms f
 			 JOIN form_versions v ON v.id = f.published_version_id
 			 CROSS JOIN LATERAL jsonb_array_elements(v.schema->'fields') WITH ORDINALITY AS fld(field, pos)
-			 LEFT JOIN responses r ON r.form_id = f.id
+			 LEFT JOIN responses r ON r.form_id = f.id AND r.deleted_at IS NULL
 			      AND r.started_at >= $2 AND r.started_at < $3
 			      AND r.answers ? (fld.field->>'id')
 			 WHERE f.id = $1 AND fld.field->>'type' NOT IN ('page_break', 'statement')
@@ -474,7 +530,7 @@ func (fr *FormRepository) insightBreakdown(ctx context.Context, formId uuid.UUID
 	rows, err := fr.pool.Query(ctx,
 		`SELECT COALESCE(NULLIF(meta->>$2, ''), 'unknown'), count(*)
 		 FROM responses
-		 WHERE form_id = $1 AND started_at >= $3 AND started_at < $4
+		 WHERE form_id = $1 AND deleted_at IS NULL AND started_at >= $3 AND started_at < $4
 		 GROUP BY 1
 		 ORDER BY 2 DESC, 1
 		 LIMIT 10`,
