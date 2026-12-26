@@ -79,6 +79,28 @@ func (wr *WorkflowRunRepository) FailRunAndSteps(parent context.Context, id uuid
 	return tx.Commit(ctx)
 }
 
+// FindFailed returns what a failure notification needs. Returns
+// ErrWorkflowRunNotFound when the run isn't failed.
+func (wr *WorkflowRunRepository) FindFailed(parent context.Context, id uuid.UUID) (dto.FailedWorkflowRun, error) {
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+
+	row, _ := wr.pool.Query(ctx, `SELECT wr.id, wr.workflow_id, wr.response_id, w.workspace_id, w.form_id, w.name AS workflow_name, f.title AS form_title
+		FROM workflow_runs wr
+		JOIN workflows w ON w.id = wr.workflow_id
+		JOIN forms f ON f.id = w.form_id
+		WHERE wr.id = $1 AND wr.status = 'failed'`, id)
+
+	run, err := pgx.CollectOneRow(row, pgx.RowToStructByName[dto.FailedWorkflowRun])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dto.FailedWorkflowRun{}, codes.ErrWorkflowRunNotFound
+	}
+	if err != nil {
+		return dto.FailedWorkflowRun{}, fmt.Errorf("Error finding failed workflow run: %w", err)
+	}
+	return run, nil
+}
+
 func (wr *WorkflowRunRepository) CancelIfInactive(parent context.Context, id uuid.UUID) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()

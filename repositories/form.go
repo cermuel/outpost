@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"uuid"
 
+	"github.com/cermuel/outpost/cache"
 	"github.com/cermuel/outpost/codes"
 	"github.com/cermuel/outpost/dto"
 	"github.com/cermuel/outpost/helpers"
@@ -19,15 +21,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/errgroup"
 )
 
 type FormRepository struct {
-	pool *pgxpool.Pool
+	pool        *pgxpool.Pool
+	redisClient *redis.Client
 }
 
-func NewFormRepository(pool *pgxpool.Pool) *FormRepository {
-	return &FormRepository{pool: pool}
+func NewFormRepository(pool *pgxpool.Pool, redisClient *redis.Client) *FormRepository {
+	return &FormRepository{pool: pool, redisClient: redisClient}
 }
 
 const formSummaryColumns = `id, public_id, title, field_count, status, created_by, created_at, updated_at, published_at, closes_at, deleted_at`
@@ -69,7 +73,7 @@ func (fr *FormRepository) FindById(parent context.Context, id uuid.UUID, workspa
 	return form, nil
 }
 
-func (fr *FormRepository) PublishForm(parent context.Context, id uuid.UUID, workspaceId uuid.UUID, userId uuid.UUID) (int, error) {
+func (fr *FormRepository) PublishForm(parent context.Context, id uuid.UUID, workspaceId uuid.UUID, userId uuid.UUID, check func(json.RawMessage) string) (int, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
@@ -80,14 +84,18 @@ func (fr *FormRepository) PublishForm(parent context.Context, id uuid.UUID, work
 	defer tx.Rollback(ctx)
 
 	var draft json.RawMessage
+	var publicId string
 	err = tx.QueryRow(ctx,
-		`SELECT draft FROM forms WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR UPDATE`,
-		id, workspaceId).Scan(&draft)
+		`SELECT draft, public_id FROM forms WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+		id, workspaceId).Scan(&draft, &publicId)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, codes.ErrFormNotFound
 	}
 	if err != nil {
 		return 0, fmt.Errorf("Error loading form for publish: %w", err)
+	}
+	if reason := check(draft); reason != "" {
+		return 0, &codes.FormInvalidError{Reason: reason}
 	}
 
 	var versionId uuid.UUID
@@ -106,13 +114,18 @@ func (fr *FormRepository) PublishForm(parent context.Context, id uuid.UUID, work
 		 SET status = CASE WHEN status = 'closed' THEN status ELSE 'published' END, published_version_id = $2, published_at = now(), updated_by = $3, updated_at = now()
 		 WHERE id = $1`,
 		id, versionId, userId)
-	if err != nil {
-		return 0, fmt.Errorf("Error updating form for publish: %w", err)
-	}
 
+	if err != nil {
+		return 0, err
+	}
+	err = cache.Delete(fr.redisClient, ctx, "form-public-"+publicId)
+	if err != nil {
+		log.Printf("Error invalidating cache")
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("Error committing transaction: %w", err)
 	}
+
 	return version, nil
 }
 
@@ -120,28 +133,32 @@ func (fr *FormRepository) FindByPublicId(parent context.Context, publicId string
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
-	var form dto.PublicForm
-	err := fr.pool.QueryRow(ctx,
-		`SELECT f.id, v.id, f.public_id, f.title, f.status, f.settings, f.closes_at,
+	return cache.GetOrSet(fr.redisClient, ctx, "form-public-"+publicId, time.Hour*1,
+		func() (dto.PublicForm, error) {
+			var form dto.PublicForm
+			err := fr.pool.QueryRow(ctx,
+				`SELECT f.id, v.id, f.public_id, f.title, f.status, f.settings, f.closes_at,
 		        v.schema, v.version,
 		        w.name, w.logo, w.color
 		 FROM forms f
 		 JOIN form_versions v ON v.id = f.published_version_id
 		 JOIN workspaces w ON w.id = f.workspace_id
 		 WHERE f.public_id = $1 AND f.deleted_at IS NULL`,
-		publicId).Scan(
-		&form.FormID, &form.VersionID, &form.PublicID, &form.Title, &form.Status, &form.Settings, &form.ClosesAt,
-		&form.Schema, &form.Version,
-		&form.Workspace.Name, &form.Workspace.Logo, &form.Workspace.Color,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return dto.PublicForm{}, codes.ErrFormNotFound
-	}
-	if err != nil {
-		return dto.PublicForm{}, fmt.Errorf("Error finding form: %w", err)
-	}
+				publicId).Scan(
+				&form.FormID, &form.VersionID, &form.PublicID, &form.Title, &form.Status, &form.Settings, &form.ClosesAt,
+				&form.Schema, &form.Version,
+				&form.Workspace.Name, &form.Workspace.Logo, &form.Workspace.Color,
+			)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return dto.PublicForm{}, codes.ErrFormNotFound
+			}
+			if err != nil {
+				return dto.PublicForm{}, fmt.Errorf("Error finding form: %w", err)
+			}
 
-	return form, nil
+			return form, nil
+		},
+	)
 }
 
 func (fr *FormRepository) GetForms(ctxt context.Context, workspaceId uuid.UUID, params dto.FormListPayload, trashed bool) (dto.PaginationResponse[dto.FormSummary], error) {
@@ -272,18 +289,23 @@ func (fr *FormRepository) UpdateSettings(parent context.Context, id, workspaceId
 	defer cancel()
 
 	var result dto.FormSettingsResult
+	var publicId string
 	err := fr.pool.QueryRow(ctx,
 		`UPDATE forms
 		 SET settings = $1, closes_at = $2, updated_by = $3,
 		     status = CASE WHEN $4::form_status IS NULL OR status = 'draft' THEN status ELSE $4::form_status END
 		 WHERE id = $5 AND workspace_id = $6 AND deleted_at IS NULL
-		 RETURNING status, closes_at`,
-		payload.Settings, payload.ClosesAt, userId, payload.Status, id, workspaceId).Scan(&result.Status, &result.ClosesAt)
+		 RETURNING status, closes_at, public_id`,
+		payload.Settings, payload.ClosesAt, userId, payload.Status, id, workspaceId).Scan(&result.Status, &result.ClosesAt, &publicId)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, codes.ErrFormNotFound
 	}
 	if err != nil {
 		return result, fmt.Errorf("Error updating form settings: %w", err)
+	}
+	err = cache.Delete(fr.redisClient, ctx, "form-public-"+publicId)
+	if err != nil {
+		log.Printf("Error invalidating cache")
 	}
 	return result, nil
 }
@@ -513,7 +535,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 			 LEFT JOIN responses r ON r.form_id = f.id AND r.deleted_at IS NULL
 			      AND r.started_at >= $2 AND r.started_at < $3
 			      AND r.answers ? (fld.field->>'id')
-			 WHERE f.id = $1 AND fld.field->>'type' NOT IN ('page_break', 'statement')
+			 WHERE f.id = $1 AND fld.field->>'type' NOT IN `+helpers.DisplayFieldTypesSQL+`
 			 GROUP BY fld.field->>'id', fld.pos
 			 ORDER BY fld.pos`,
 			formId, start, to)
@@ -557,4 +579,56 @@ func (fr *FormRepository) insightBreakdown(ctx context.Context, formId uuid.UUID
 		items = []dto.BreakdownItem{}
 	}
 	return items, nil
+}
+
+func (fr *FormRepository) GetFormVersion(parent context.Context, formId uuid.UUID, workspaceId uuid.UUID) (dto.PaginationResponse[model.FormVersion], error) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	grp, gtxt := errgroup.WithContext(ctx)
+
+	var total int64
+	var versions []model.FormVersion
+
+	grp.Go(func() error {
+		rows, err := fr.pool.Query(gtxt, `SELECT v.id, v.form_id, v.version, v.schema, v.published_by, v.created_at
+			 FROM form_versions v
+			 JOIN forms f ON f.id = v.form_id
+			 WHERE v.form_id = $1 AND f.workspace_id = $2
+			 ORDER BY v.version DESC
+			 LIMIT 100`, formId, workspaceId)
+		if err != nil {
+			return err
+		}
+		versions, err = pgx.CollectRows(rows, pgx.RowToStructByName[model.FormVersion])
+		if err != nil {
+			return err
+		}
+		return nil
+	})
+
+	grp.Go(func() error {
+		err := fr.pool.QueryRow(gtxt,
+			`SELECT COUNT(*) FROM form_versions v JOIN forms f ON f.id = v.form_id WHERE v.form_id = $1 AND f.workspace_id = $2`,
+			formId, workspaceId,
+		).Scan(&total)
+		if err != nil {
+			return fmt.Errorf("Error getting form count: %w", err)
+		}
+		return nil
+	})
+
+	if err := grp.Wait(); err != nil {
+		return dto.PaginationResponse[model.FormVersion]{}, err
+	}
+
+	if versions == nil {
+		versions = []model.FormVersion{}
+	}
+	return dto.PaginationResponse[model.FormVersion]{
+		Data:  versions,
+		Limit: 100,
+		Page:  1,
+		Total: total,
+	}, nil
 }

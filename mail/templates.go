@@ -86,3 +86,50 @@ func RenderExport(d ExportMailData) (string, error) {
 	}
 	return buf.String(), nil
 }
+
+//go:embed templates/notification-mail.html
+var notificationHTML string
+
+var notificationTmpl = template.Must(template.New("notification").Parse(notificationHTML))
+
+type NotificationMailData struct {
+	Title         string
+	Body          string
+	URL           string
+	WorkspaceName string
+}
+
+func RenderNotification(d NotificationMailData) (string, error) {
+	var buf bytes.Buffer
+	if err := notificationTmpl.Execute(&buf, d); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+//go:embed templates/notification-digest-mail.html
+var digestHTML string
+
+var digestTmpl = template.Must(template.New("digest").Parse(digestHTML))
+
+type DigestMailItem struct {
+	Title string
+	Count int
+	URL   string
+}
+
+type DigestMailData struct {
+	WorkspaceName string
+	Items         []DigestMailItem
+	// More is how many groups were left out of Items.
+	More int
+	URL  string
+}
+
+func RenderDigest(d DigestMailData) (string, error) {
+	var buf bytes.Buffer
+	if err := digestTmpl.Execute(&buf, d); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}

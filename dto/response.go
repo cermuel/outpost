@@ -48,6 +48,14 @@ type ResponseDraft struct {
 	FormStatus  string
 	ClosesAt    *time.Time
 	Settings    json.RawMessage
+	FormTitle   string
+	WorkspaceID uuid.UUID
+}
+
+type SubmitResult struct {
+	SubmittedAt time.Time
+	// LimitReached is true when this submission took the form's last spot.
+	LimitReached bool
 }
 
 type SubmitGuard struct {

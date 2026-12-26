@@ -179,7 +179,7 @@ func (rc *ResponseController) SubmitResponse(c *gin.Context) {
 	}
 
 	guard := submitGuard(c, draft.FormID, draft.Settings, payload.Meta.ClientID)
-	submittedAt, err := rc.responseRepo.Submit(c.Request.Context(), id, payload.Answers, helpers.BuildResponseMeta(c, payload.Meta), guard)
+	result, err := rc.responseRepo.Submit(c.Request.Context(), id, payload.Answers, helpers.BuildResponseMeta(c, payload.Meta), guard)
 	if respondBlocked(c, err) {
 		return
 	}
@@ -198,7 +198,9 @@ func (rc *ResponseController) SubmitResponse(c *gin.Context) {
 		return err
 	})
 
-	respondSuccess(c, http.StatusOK, "Response submitted", gin.H{"id": id, "submitted_at": submittedAt})
+	rc.notifySubmitted(c.Request.Context(), id, draft, result)
+
+	respondSuccess(c, http.StatusOK, "Response submitted", gin.H{"id": id, "submitted_at": result.SubmittedAt})
 }
 
 func (rc *ResponseController) GetResponses(c *gin.Context) {

@@ -56,7 +56,7 @@ func ResponsesCSV(draft json.RawMessage, responses []dto.ResponseSummary) ([]byt
 func inputFields(all []csvField) []csvField {
 	var out []csvField
 	for _, f := range all {
-		if f.Type != "statement" && f.Type != "button" && f.Type != "page_break" {
+		if IsInputField(f.Type) {
 			out = append(out, f)
 		}
 	}

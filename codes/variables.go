@@ -29,4 +29,13 @@ var (
 	ErrFormLinkExists          = errors.New("Form link with this ref already exists")
 	ErrResponseFileNotFound    = errors.New("Response file not found")
 	ErrResponseFileInvalid     = errors.New("Response has files that were not uploaded to it")
+	ErrNotificationNotFound    = errors.New("Notification not found")
 )
+
+type FormInvalidError struct {
+	Reason string
+}
+
+func (e *FormInvalidError) Error() string {
+	return e.Reason
+}

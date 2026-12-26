@@ -65,6 +65,25 @@ func (r *UserRepository) FindByEmail(ctxt context.Context, email string) (model.
 	return user, nil
 }
 
+func (r *UserRepository) FindByID(ctxt context.Context, userId uuid.UUID) (model.User, error) {
+	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+	defer cancel()
+
+	row, _ := r.pool.Query(ctx, `SELECT * FROM users WHERE id = $1`, userId)
+
+	user, err := pgx.CollectOneRow(row, pgx.RowToStructByName[model.User])
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, codes.ErrUserEmailNotFound
+	}
+
+	if err != nil {
+		return model.User{}, fmt.Errorf("Error finding user: %w", err)
+	}
+
+	return user, nil
+}
+
 func (r *UserRepository) FindUserMemberByEmail(parent context.Context, email string, workspaceID *uuid.UUID) (dto.UserWithMembership, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
@@ -166,8 +185,6 @@ func (r *UserRepository) VerifyCode(ctxt context.Context, userId uuid.UUID) erro
 	return nil
 }
 
-// ConsumeOTPAttempt atomically uses up one guess and returns the stored code to compare against.
-// Once maxAttempts is reached the code is cleared, so a new one must be requested.
 func (r *UserRepository) ConsumeOTPAttempt(ctxt context.Context, userId uuid.UUID, maxAttempts int) (string, time.Time, error) {
 	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
 	defer cancel()
@@ -191,4 +208,53 @@ func (r *UserRepository) ConsumeOTPAttempt(ctxt context.Context, userId uuid.UUI
 	}
 
 	return code, expiresAt, nil
+}
+
+func (r *UserRepository) UpdateProfile(ctxt context.Context, userId uuid.UUID, payload dto.UpdateProfilePayload) (model.User, error) {
+	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+	defer cancel()
+
+	row, err := r.pool.Query(ctx, `
+		UPDATE users u
+		SET avatar_url = COALESCE($2, avatar_url), name = COALESCE($3, name)
+		WHERE u.id = $1
+		RETURNING *
+	`, userId, payload.AvatarUrl, payload.Name)
+
+	user, err := pgx.CollectOneRow(row, pgx.RowToStructByName[model.User])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, codes.ErrUserEmailNotFound
+	}
+	if err != nil {
+		return model.User{}, err
+	}
+
+	return user, nil
+}
+
+func (r *UserRepository) UpdateEmail(ctxt context.Context, userId uuid.UUID, email string) (model.User, error) {
+	ctx, cancel := context.WithTimeout(ctxt, 10*time.Second)
+	defer cancel()
+
+	row, err := r.pool.Query(ctx, `
+		UPDATE users u
+		SET email = $2, otp_code = null, otp_expires_at = null, otp_attempts = 0, email_verified_at = now()
+		WHERE u.id = $1
+		RETURNING *
+	`, userId, email)
+
+	user, err := pgx.CollectOneRow(row, pgx.RowToStructByName[model.User])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.User{}, codes.ErrUserEmailNotFound
+	}
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+		return model.User{}, codes.ErrUserExists
+	}
+	if err != nil {
+		return model.User{}, err
+	}
+
+	return user, nil
 }

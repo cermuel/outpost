@@ -48,7 +48,7 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		workspaceRepo := repositories.NewWorkspaceRepository(pool)
 		memberRepo := repositories.NewMemberRepository(pool)
 		refreshRepo := repositories.NewRefreshTokenRepo(pool)
-		formRepo := repositories.NewFormRepository(pool)
+		formRepo := repositories.NewFormRepository(pool, redisClient)
 		responseRepo := repositories.NewResponseRepository(pool)
 		workflowRepo := repositories.NewWorkflowRepository(pool)
 
@@ -57,6 +57,7 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 
 		responseController := controllers.NewResponseController(formRepo, responseRepo, responseFileRepo, cloudinary, jobClient)
 		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), env.App.OTPSecret)
+		accountController := controllers.NewUserController(userRepo, refreshRepo, env.App.OTPSecret, jobClient, userController, cloudinary)
 		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
 		memberController := controllers.NewMemberController(workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, env.App.FrontendUrl, userController, cloudinary)
 		formController := controllers.NewFormController(formRepo, workspaceRepo, responseRepo)
@@ -65,14 +66,18 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		workflowController := controllers.NewWorkflowController(formRepo, workflowRepo, workflowRunRepo, jobClient)
 		trashController := controllers.NewTrashController(formRepo, responseRepo, workflowRepo, workspaceRepo)
 
+		notificationController := controllers.NewNotificationController(repositories.NewNotificationRepository(pool))
+
 		routes.FormRoutes(router, formController, tokenService)
 		routes.FormLinkRoutes(router, formLinkController, tokenService)
 		routes.AuthRoutes(router, userController, tokenService)
+		routes.UserRoutes(router, accountController, tokenService)
 		routes.WorkspaceRoutes(router, workspaceController, tokenService)
 		routes.MemberRoutes(router, memberController, tokenService)
 		routes.ResponseRoutes(router, responseController, tokenService)
 		routes.WorkflowRoutes(router, workflowController, tokenService)
 		routes.TrashRoutes(router, trashController, tokenService)
+		routes.NotificationRoutes(router, notificationController, tokenService)
 	}
 
 	return router

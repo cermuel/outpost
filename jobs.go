@@ -10,11 +10,12 @@ import (
 	"github.com/cermuel/outpost/repositories"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/riverqueue/river"
 )
 
-func NewJobClient(pool *pgxpool.Pool, mail *mail.ResendMailer, runRepo *repositories.WorkflowRunRepository) (*river.Client[pgx.Tx], error) {
-	client, err := jobs.NewClient(pool, mail, runRepo)
+func NewJobClient(pool *pgxpool.Pool, mail *mail.ResendMailer, redisClient *redis.Client, runRepo *repositories.WorkflowRunRepository, frontendUrl string) (*river.Client[pgx.Tx], error) {
+	client, err := jobs.NewClient(pool, mail, redisClient, runRepo, frontendUrl)
 
 	if err != nil {
 		return nil, err

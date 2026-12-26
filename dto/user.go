@@ -28,6 +28,11 @@ type ResetPasswordPayload struct {
 	Password string `json:"password" binding:"min=6,max=72"`
 }
 
+type ChangePasswordPayload struct {
+	Password    string `json:"password" binding:"min=6,max=72"`
+	NewPassword string `json:"new_password" binding:"min=6,max=72"`
+}
+
 type RegisterPayload struct {
 	Name     string `json:"name" binding:"required"`
 	Email    string `json:"email" binding:"email"`
@@ -64,4 +69,9 @@ type UserWithMembership struct {
 
 type UploadAvatarPayload struct {
 	Image *multipart.FileHeader `form:"image" binding:"required"`
+}
+
+type UpdateProfilePayload struct {
+	AvatarUrl *string `json:"avatar_url" binding:"omitempty"`
+	Name      *string `json:"name" binding:"omitempty"`
 }

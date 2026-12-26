@@ -30,3 +30,13 @@ type WorkflowRunDetail struct {
 	WorkflowRunSummary
 	Steps []model.WorkflowRunStep `json:"steps"`
 }
+
+type FailedWorkflowRun struct {
+	ID           uuid.UUID `db:"id"`
+	WorkflowID   uuid.UUID `db:"workflow_id"`
+	ResponseID   uuid.UUID `db:"response_id"`
+	WorkspaceID  uuid.UUID `db:"workspace_id"`
+	FormID       uuid.UUID `db:"form_id"`
+	WorkflowName string    `db:"workflow_name"`
+	FormTitle    string    `db:"form_title"`
+}

@@ -49,7 +49,9 @@ func (w *AdvanceWorkflowRunWorker) Work(ctx context.Context, job *river.Job[Adva
 
 	if failErr := w.runRepo.FailRunAndSteps(context.WithoutCancel(ctx), job.Args.RunId, err.Error()); failErr != nil {
 		log.Printf("Error failing workflow run %s: %s", job.Args.RunId, failErr)
+		return err
 	}
+	w.notifyFailed(ctx, job.Args.RunId)
 	return err
 }
 
@@ -104,7 +106,7 @@ func (w *AdvanceWorkflowRunWorker) advance(ctx context.Context, job *river.Job[A
 	} else {
 		trigger := helpers.Find(graph.Nodes, func(n dto.WorkflowNode) bool { return n.Kind == model.NodeTrigger })
 		if trigger == nil {
-			return w.runRepo.FailRun(ctx, run.ID, "trigger node not found")
+			return w.failRun(ctx, run.ID, "trigger node not found")
 		}
 		current = trigger.ID
 	}
@@ -119,7 +121,7 @@ func (w *AdvanceWorkflowRunWorker) advance(ctx context.Context, job *river.Job[A
 
 		node := helpers.Find(graph.Nodes, func(n dto.WorkflowNode) bool { return n.ID == edge.To })
 		if node == nil {
-			return w.runRepo.FailRun(ctx, run.ID, "node not found")
+			return w.failRun(ctx, run.ID, "node not found")
 		}
 
 		next, stop, err := w.handleNode(ctx, run, *node)
@@ -231,6 +233,14 @@ func (w *AdvanceWorkflowRunWorker) finishStep(ctx context.Context, run model.Wor
 	return tx.Commit(ctx)
 }
 
+func (w *AdvanceWorkflowRunWorker) failRun(ctx context.Context, runId uuid.UUID, message string) error {
+	if err := w.runRepo.FailRun(ctx, runId, message); err != nil {
+		return err
+	}
+	w.notifyFailed(ctx, runId)
+	return nil
+}
+
 func (w *AdvanceWorkflowRunWorker) failStep(ctx context.Context, runId uuid.UUID, stepId uuid.UUID, message string) error {
 	tx, err := w.pool.Begin(ctx)
 	if err != nil {
@@ -246,7 +256,11 @@ func (w *AdvanceWorkflowRunWorker) failStep(ctx context.Context, runId uuid.UUID
 		return err
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	w.notifyFailed(ctx, runId)
+	return nil
 }
 
 func (w *AdvanceWorkflowRunWorker) emailNode(ctx context.Context, run model.WorkflowRun, node dto.WorkflowNode) error {

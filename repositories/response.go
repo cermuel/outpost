@@ -38,7 +38,7 @@ func (r *ResponseRepository) Create(parent context.Context, formId, versionId uu
 		 RETURNING id`,
 		formId, versionId, meta).Scan(&id)
 	if err != nil {
-		return uuid.Nil(), fmt.Errorf("Error creating response: %w", err)
+		return uuid.Nil(), err
 	}
 	return id, nil
 }
@@ -60,7 +60,7 @@ func (r *ResponseRepository) FindById(parent context.Context, id uuid.UUID, work
 		return model.Response{}, codes.ErrResponseNotFound
 	}
 	if err != nil {
-		return model.Response{}, fmt.Errorf("Error finding response: %w", err)
+		return model.Response{}, err
 	}
 
 	return response, nil
@@ -123,18 +123,18 @@ func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID,
 	grp.Go(func() error {
 		rows, err := r.pool.Query(gctx, listSQL, args...)
 		if err != nil {
-			return fmt.Errorf("Error listing responses: %w", err)
+			return err
 		}
 		responses, err = pgx.CollectRows(rows, pgx.RowToStructByName[dto.ResponseSummary])
 		if err != nil {
-			return fmt.Errorf("Error reading responses: %w", err)
+			return err
 		}
 		return nil
 	})
 
 	grp.Go(func() error {
 		if err := r.pool.QueryRow(gctx, `SELECT COUNT(*)`+where, whereArgs...).Scan(&total); err != nil {
-			return fmt.Errorf("Error counting responses: %w", err)
+			return err
 		}
 		return nil
 	})
@@ -226,7 +226,7 @@ func (r *ResponseRepository) PurgeAll(parent context.Context, workspaceId uuid.U
 		 AND r.deleted_at IS NOT NULL`,
 		workspaceId)
 	if err != nil {
-		return 0, fmt.Errorf("Error purging responses: %w", err)
+		return 0, err
 	}
 	return tag.RowsAffected(), nil
 }
@@ -240,7 +240,7 @@ func (r *ResponseRepository) CountByForm(parent context.Context, formId uuid.UUI
 		`SELECT COUNT(*) FROM responses WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL`,
 		formId).Scan(&count)
 	if err != nil {
-		return 0, fmt.Errorf("Error counting responses: %w", err)
+		return 0, err
 	}
 	return count, nil
 }
@@ -251,17 +251,17 @@ func (r *ResponseRepository) FindDraft(parent context.Context, id uuid.UUID) (dt
 
 	var d dto.ResponseDraft
 	err := r.pool.QueryRow(ctx,
-		`SELECT r.id, r.form_id, v.schema, r.submitted_at, f.status, f.closes_at, f.settings
+		`SELECT r.id, r.form_id, v.schema, r.submitted_at, f.status, f.closes_at, f.settings, f.title, f.workspace_id
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
 		 JOIN form_versions v ON v.id = r.version_id
 		 WHERE r.id = $1 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
-		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.ClosesAt, &d.Settings)
+		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.ClosesAt, &d.Settings, &d.FormTitle, &d.WorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.ResponseDraft{}, codes.ErrResponseNotFound
 	}
 	if err != nil {
-		return dto.ResponseDraft{}, fmt.Errorf("Error finding response: %w", err)
+		return dto.ResponseDraft{}, err
 	}
 	return d, nil
 }
@@ -282,27 +282,27 @@ func (r *ResponseRepository) SaveAnswers(parent context.Context, id uuid.UUID, a
 		return false, codes.ErrResponseSubmitted
 	}
 	if err != nil {
-		return false, fmt.Errorf("Error saving answers: %w", err)
+		return false, err
 	}
 
 	return started, nil
 }
 
-func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage, guard dto.SubmitGuard) (time.Time, error) {
+func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage, guard dto.SubmitGuard) (dto.SubmitResult, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("Error starting transaction: %w", err)
+		return dto.SubmitResult{}, err
 	}
 	defer tx.Rollback(ctx)
 
 	if err := checkSubmitGuard(ctx, tx, guard); err != nil {
-		return time.Time{}, err
+		return dto.SubmitResult{}, err
 	}
 
-	var submittedAt time.Time
+	var result dto.SubmitResult
 	err = tx.QueryRow(ctx,
 		`UPDATE responses
 		 SET answers = $2,
@@ -311,18 +311,25 @@ func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answer
 		     submitted_at = now()
 		 WHERE id = $1 AND submitted_at IS NULL
 		 RETURNING submitted_at`,
-		id, answers, meta).Scan(&submittedAt)
+		id, answers, meta).Scan(&result.SubmittedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return time.Time{}, codes.ErrResponseSubmitted
+		return dto.SubmitResult{}, codes.ErrResponseSubmitted
 	}
 	if err != nil {
-		return time.Time{}, fmt.Errorf("Error submitting response: %w", err)
+		return dto.SubmitResult{}, err
+	}
+
+	if guard.Limit != nil {
+		result.LimitReached, err = limitReached(ctx, tx, guard.FormID, *guard.Limit)
+		if err != nil {
+			return dto.SubmitResult{}, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return time.Time{}, fmt.Errorf("Error committing transaction: %w", err)
+		return dto.SubmitResult{}, err
 	}
-	return submittedAt, nil
+	return result, nil
 }
 
 func (r *ResponseRepository) ListForExport(parent context.Context, formId uuid.UUID) ([]dto.ResponseSummary, error) {
@@ -336,11 +343,11 @@ func (r *ResponseRepository) ListForExport(parent context.Context, formId uuid.U
 		 ORDER BY submitted_at ASC, id`,
 		formId)
 	if err != nil {
-		return nil, fmt.Errorf("Error listing responses for export: %w", err)
+		return nil, err
 	}
 	responses, err := pgx.CollectRows(rows, pgx.RowToStructByName[dto.ResponseSummary])
 	if err != nil {
-		return nil, fmt.Errorf("Error reading responses for export: %w", err)
+		return nil, err
 	}
 	return responses, nil
 }

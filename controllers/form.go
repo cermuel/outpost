@@ -72,7 +72,7 @@ func summarizeDraft(raw json.RawMessage) (string, int, error) {
 	}
 	count := 0
 	for _, f := range doc.Fields {
-		if f.Type != "page_break" && f.Type != "statement" {
+		if helpers.IsInputField(f.Type) {
 			count++
 		}
 	}
@@ -214,7 +214,10 @@ func (fc *FormController) UpdateForm(c *gin.Context) {
 		return
 	}
 
-	// TODO: swap for formschema.Validate(payload.Draft) once that package exists
+	if msg := helpers.ValidateFormDraft(payload.Draft); msg != "" {
+		respondError(c, http.StatusUnprocessableEntity, msg)
+		return
+	}
 	title, fieldCount, err := summarizeDraft(payload.Draft)
 	if err != nil {
 		respondError(c, http.StatusUnprocessableEntity, "Form content is not valid")
@@ -294,10 +297,14 @@ func (fc *FormController) PublishForm(c *gin.Context) {
 		return
 	}
 
-	// TODO: load the draft and run formschema.Validate before publishing
-	version, err := fc.formRepo.PublishForm(c.Request.Context(), id, workspaceId, user.UserID)
+	version, err := fc.formRepo.PublishForm(c.Request.Context(), id, workspaceId, user.UserID, helpers.ValidateFormPublish)
 	if errors.Is(err, codes.ErrFormNotFound) {
 		respondError(c, http.StatusNotFound, "Form not found")
+		return
+	}
+	var invalid *codes.FormInvalidError
+	if errors.As(err, &invalid) {
+		respondError(c, http.StatusUnprocessableEntity, invalid.Reason)
 		return
 	}
 	if err != nil {
@@ -393,6 +400,27 @@ func (fc *FormController) GetAnalytics(c *gin.Context) {
 	}
 
 	respondSuccess(c, http.StatusOK, "Insights fetched successfully", insights)
+}
+
+func (fc *FormController) GetFormVersions(c *gin.Context) {
+	workspaceId, ok := inWorkspace(c)
+	if !ok || !ManageForms(c) {
+		return
+	}
+	id, ok := helpers.UUIDParam(c, "id", "Form not found")
+	if !ok {
+		return
+	}
+
+	versions, err := fc.formRepo.GetFormVersion(c.Request.Context(), id, workspaceId)
+
+	if err != nil {
+		log.Printf("Error getting versions: %s", err)
+		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
+		return
+	}
+
+	respondSuccess(c, http.StatusOK, "Versions fetched successfully", versions)
 }
 
 func (fc *FormController) closedReason(c *gin.Context, form dto.PublicForm) (string, error) {
