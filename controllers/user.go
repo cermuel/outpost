@@ -270,7 +270,7 @@ func (uc *UserController) ConfirmUpdateEmail(c *gin.Context) {
 func (uc *UserController) ChangePassword(c *gin.Context) {
 	user := middleware.GetUser(c)
 	var payload dto.ChangePasswordPayload
-	if err := c.ShouldBind(&payload); err != nil {
+	if err := c.ShouldBindJSON(&payload); err != nil {
 		respondValidationError(c, err)
 		return
 	}
