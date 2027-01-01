@@ -48,7 +48,7 @@ func (r *ResponseRepository) FindById(parent context.Context, id uuid.UUID, work
 	defer cancel()
 
 	rows, _ := r.pool.Query(ctx,
-		`SELECT r.id, r.form_id, r.version_id, r.answers, r.meta, r.started_at, r.submitted_at
+		`SELECT r.id, r.form_id, r.version_id, r.answers, r.score, r.max_score, r.meta, r.started_at, r.submitted_at
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
 		 WHERE r.id = $1 AND f.workspace_id = $2 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
@@ -70,7 +70,7 @@ func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID,
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
-	const cols = `r.id, r.form_id, r.version_id, r.answers, r.started_at, r.submitted_at, r.deleted_at`
+	const cols = `r.id, r.form_id, r.version_id, r.answers, r.score, r.max_score, r.started_at, r.submitted_at, r.deleted_at`
 
 	limit := min(params.Limit, 100)
 	if limit < 1 {
@@ -251,12 +251,12 @@ func (r *ResponseRepository) FindDraft(parent context.Context, id uuid.UUID) (dt
 
 	var d dto.ResponseDraft
 	err := r.pool.QueryRow(ctx,
-		`SELECT r.id, r.form_id, v.schema, r.submitted_at, f.status, f.closes_at, f.settings, f.title, f.workspace_id
+		`SELECT r.id, r.form_id, v.schema, r.submitted_at, f.status, f.opens_at, f.closes_at, f.settings, f.title, f.workspace_id
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
 		 JOIN form_versions v ON v.id = r.version_id
 		 WHERE r.id = $1 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
-		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.ClosesAt, &d.Settings, &d.FormTitle, &d.WorkspaceID)
+		id).Scan(&d.ID, &d.FormID, &d.Schema, &d.SubmittedAt, &d.FormStatus, &d.OpensAt, &d.ClosesAt, &d.Settings, &d.FormTitle, &d.WorkspaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.ResponseDraft{}, codes.ErrResponseNotFound
 	}
@@ -288,7 +288,7 @@ func (r *ResponseRepository) SaveAnswers(parent context.Context, id uuid.UUID, a
 	return started, nil
 }
 
-func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage, guard dto.SubmitGuard) (dto.SubmitResult, error) {
+func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answers json.RawMessage, meta json.RawMessage, score *dto.ResponseScore, guard dto.SubmitGuard) (dto.SubmitResult, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
@@ -302,16 +302,23 @@ func (r *ResponseRepository) Submit(parent context.Context, id uuid.UUID, answer
 		return dto.SubmitResult{}, err
 	}
 
+	var points, maxPoints *float64
+	if score != nil {
+		points, maxPoints = &score.Score, &score.Max
+	}
+
 	var result dto.SubmitResult
 	err = tx.QueryRow(ctx,
 		`UPDATE responses
 		 SET answers = $2,
 		     meta = meta || $3::jsonb || jsonb_build_object(
 		         'duration_ms', (extract(epoch FROM now() - started_at) * 1000)::bigint),
+		     score = $4,
+		     max_score = $5,
 		     submitted_at = now()
 		 WHERE id = $1 AND submitted_at IS NULL
 		 RETURNING submitted_at`,
-		id, answers, meta).Scan(&result.SubmittedAt)
+		id, answers, meta, points, maxPoints).Scan(&result.SubmittedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dto.SubmitResult{}, codes.ErrResponseSubmitted
 	}
@@ -337,7 +344,7 @@ func (r *ResponseRepository) ListForExport(parent context.Context, formId uuid.U
 	defer cancel()
 
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, form_id, version_id, answers, started_at, submitted_at, deleted_at
+		`SELECT id, form_id, version_id, answers, score, max_score, started_at, submitted_at, deleted_at
 		 FROM responses
 		 WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL
 		 ORDER BY submitted_at ASC, id`,

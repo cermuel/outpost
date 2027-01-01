@@ -14,6 +14,7 @@ import (
 	"github.com/cermuel/outpost/jobs"
 	"github.com/cermuel/outpost/model"
 	"github.com/cermuel/outpost/repositories"
+	"github.com/cermuel/outpost/services"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
@@ -25,10 +26,12 @@ type ResponseController struct {
 	fileRepo     *repositories.ResponseFileRepository
 	cloudinary   *api.Cloudinary
 	jobClient    *river.Client[pgx.Tx]
+	access       *services.FormAccess
+	turnstile    *api.Turnstile
 }
 
-func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository, fileRepo *repositories.ResponseFileRepository, cloudinary *api.Cloudinary, jobClient *river.Client[pgx.Tx]) *ResponseController {
-	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo, fileRepo: fileRepo, cloudinary: cloudinary, jobClient: jobClient}
+func NewResponseController(formRepo *repositories.FormRepository, responseRepo *repositories.ResponseRepository, fileRepo *repositories.ResponseFileRepository, cloudinary *api.Cloudinary, jobClient *river.Client[pgx.Tx], access *services.FormAccess, turnstile *api.Turnstile) *ResponseController {
+	return &ResponseController{formRepo: formRepo, responseRepo: responseRepo, fileRepo: fileRepo, cloudinary: cloudinary, jobClient: jobClient, access: access, turnstile: turnstile}
 }
 
 func (rc *ResponseController) CreateResponse(c *gin.Context) {
@@ -50,8 +53,12 @@ func (rc *ResponseController) CreateResponse(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
 		return
 	}
-	if !helpers.FormIsOpen(string(form.Status), form.ClosesAt) {
-		respondClosed(c)
+	if !helpers.FormIsOpen(string(form.Status), form.OpensAt, form.ClosesAt) {
+		respondUnavailable(c, string(form.Status), form.OpensAt, form.ClosesAt)
+		return
+	}
+	if !formUnlocked(c, rc.access, form) {
+		respondReason(c, http.StatusForbidden, "This form needs a password", ReasonPasswordRequired)
 		return
 	}
 	err = checkGuard(c.Request.Context(), rc.responseRepo, submitGuard(c, form.FormID, form.Settings, payload.Meta.ClientID))
@@ -109,12 +116,12 @@ func (rc *ResponseController) UpdateResponse(c *gin.Context) {
 		respondError(c, http.StatusConflict, "This response has already been submitted")
 		return
 	}
-	if !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt) {
-		respondClosed(c)
+	if !helpers.FormIsOpen(draft.FormStatus, draft.OpensAt, draft.ClosesAt) {
+		respondUnavailable(c, draft.FormStatus, draft.OpensAt, draft.ClosesAt)
 		return
 	}
 
-	started, err := rc.responseRepo.SaveAnswers(c.Request.Context(), id, payload.Answers)
+	started, err := rc.responseRepo.SaveAnswers(c.Request.Context(), id, helpers.CleanHiddenAnswers(draft.Schema, payload.Answers))
 	if errors.Is(err, codes.ErrResponseSubmitted) {
 		respondError(c, http.StatusConflict, "This response has already been submitted")
 		return
@@ -169,8 +176,8 @@ func (rc *ResponseController) SubmitResponse(c *gin.Context) {
 		respondError(c, http.StatusConflict, "This response has already been submitted")
 		return
 	}
-	if !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt) {
-		respondClosed(c)
+	if !helpers.FormIsOpen(draft.FormStatus, draft.OpensAt, draft.ClosesAt) {
+		respondUnavailable(c, draft.FormStatus, draft.OpensAt, draft.ClosesAt)
 		return
 	}
 
@@ -178,8 +185,14 @@ func (rc *ResponseController) SubmitResponse(c *gin.Context) {
 		return
 	}
 
+	if trapped(c, payload) || !rc.passesCaptcha(c, draft.Settings, payload.CaptchaToken) {
+		return
+	}
+
+	answers := helpers.CleanHiddenAnswers(draft.Schema, payload.Answers)
+	score := helpers.ScoreAnswers(draft.Schema, answers)
 	guard := submitGuard(c, draft.FormID, draft.Settings, payload.Meta.ClientID)
-	result, err := rc.responseRepo.Submit(c.Request.Context(), id, payload.Answers, helpers.BuildResponseMeta(c, payload.Meta), guard)
+	result, err := rc.responseRepo.Submit(c.Request.Context(), id, answers, helpers.BuildResponseMeta(c, payload.Meta), score, guard)
 	if respondBlocked(c, err) {
 		return
 	}

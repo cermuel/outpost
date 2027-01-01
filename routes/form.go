@@ -12,12 +12,15 @@ func FormRoutes(c *gin.Engine, controller *controllers.FormController, tokenServ
 
 	route.GET("/public/forms/:public_id", controller.GetPublicForm)
 
+	route.POST("/public/forms/:public_id/unlock", controller.UnlockForm)
+
 	forms := route.Group("/forms", middleware.Auth(tokenService))
 	forms.GET("", controller.GetForms)
 	forms.POST("", controller.CreateForm)
 	forms.GET("/:id", controller.GetForm)
 	forms.PATCH("/:id", controller.UpdateForm)
 	forms.PATCH("/:id/settings", controller.UpdateFormSettings)
+	forms.PATCH("/:id/password", controller.UpdateFormPassword)
 	forms.POST("/:id/publish", controller.PublishForm)
 	forms.DELETE("/:id", controller.DeleteForm)
 	forms.GET("/:id/insights", controller.GetAnalytics)

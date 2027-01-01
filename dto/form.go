@@ -15,16 +15,18 @@ type PublicWorkspace struct {
 }
 
 type PublicForm struct {
-	FormID    uuid.UUID        `json:"-"`
-	VersionID uuid.UUID        `json:"-"`
-	PublicID  string           `json:"public_id"`
-	Title     string           `json:"title"`
-	Status    model.FormStatus `json:"status"`
-	Settings  json.RawMessage  `json:"settings"`
-	ClosesAt  *time.Time       `json:"closes_at"`
-	Schema    json.RawMessage  `json:"schema"`
-	Version   int              `json:"version"`
-	Workspace PublicWorkspace  `json:"workspace"`
+	FormID       uuid.UUID        `json:"-"`
+	VersionID    uuid.UUID        `json:"-"`
+	PublicID     string           `json:"public_id"`
+	Title        string           `json:"title"`
+	Status       model.FormStatus `json:"status"`
+	Settings     json.RawMessage  `json:"settings"`
+	OpensAt      *time.Time       `json:"opens_at"`
+	ClosesAt     *time.Time       `json:"closes_at"`
+	Schema       json.RawMessage  `json:"schema"`
+	Version      int              `json:"version"`
+	Workspace    PublicWorkspace  `json:"workspace"`
+	PasswordHash *string          `json:"-"`
 }
 
 type FormListPayload struct {
@@ -43,6 +45,7 @@ type FormSummary struct {
 	CreatedAt   time.Time        `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time        `db:"updated_at" json:"updated_at"`
 	PublishedAt *time.Time       `db:"published_at" json:"published_at"`
+	OpensAt     *time.Time       `db:"opens_at" json:"opens_at"`
 	ClosesAt    *time.Time       `db:"closes_at" json:"closes_at"`
 	DeletedAt   *time.Time       `db:"deleted_at" json:"deleted_at"`
 }
@@ -53,12 +56,22 @@ type SaveDraftPayload struct {
 
 type UpdateFormSettingsPayload struct {
 	Settings json.RawMessage   `json:"settings" binding:"required"`
+	OpensAt  *time.Time        `json:"opens_at"`
 	ClosesAt *time.Time        `json:"closes_at" binding:"omitempty,gt"`
 	Status   *model.FormStatus `json:"status" binding:"omitempty,oneof=published closed"`
 }
 
+type UpdateFormPasswordPayload struct {
+	Password *string `json:"password"`
+}
+
+type UnlockFormPayload struct {
+	Password string `json:"password" binding:"required,max=200"`
+}
+
 type FormSettingsResult struct {
 	Status   model.FormStatus `json:"status"`
+	OpensAt  *time.Time       `json:"opens_at"`
 	ClosesAt *time.Time       `json:"closes_at"`
 }
 

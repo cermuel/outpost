@@ -103,8 +103,8 @@ func (rc *ResponseController) openDraft(c *gin.Context, id uuid.UUID) (dto.Respo
 		respondError(c, http.StatusInternalServerError, "Something went wrong, Please try again")
 	case draft.SubmittedAt != nil:
 		respondError(c, http.StatusConflict, "This response has already been submitted")
-	case !helpers.FormIsOpen(draft.FormStatus, draft.ClosesAt):
-		respondClosed(c)
+	case !helpers.FormIsOpen(draft.FormStatus, draft.OpensAt, draft.ClosesAt):
+		respondUnavailable(c, draft.FormStatus, draft.OpensAt, draft.ClosesAt)
 	default:
 		return draft, true
 	}

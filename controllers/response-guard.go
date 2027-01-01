@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 	"uuid"
 
 	"github.com/cermuel/outpost/codes"
@@ -16,6 +17,7 @@ import (
 
 const (
 	ReasonClosed           = "closed"
+	ReasonNotOpenYet       = "not_open_yet"
 	ReasonLimitReached     = "limit_reached"
 	ReasonAlreadyResponded = "already_responded"
 	ReasonFilesInvalid     = "files_invalid"
@@ -25,7 +27,14 @@ func respondReason(c *gin.Context, code int, message, reason string) {
 	c.JSON(code, dto.ErrorResponse{Error: message, Details: map[string]string{"reason": reason}})
 }
 
-func respondClosed(c *gin.Context) {
+func respondUnavailable(c *gin.Context, status string, opensAt, closesAt *time.Time) {
+	if helpers.FormNotOpenYet(status, opensAt, closesAt) {
+		c.JSON(http.StatusGone, dto.ErrorResponse{
+			Error:   "This form isn't open yet",
+			Details: map[string]string{"reason": ReasonNotOpenYet, "opens_at": opensAt.UTC().Format(time.RFC3339)},
+		})
+		return
+	}
 	respondReason(c, http.StatusGone, "This form is closed", ReasonClosed)
 }
 

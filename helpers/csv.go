@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,17 +36,18 @@ func ResponsesCSV(draft json.RawMessage, responses []dto.ResponseSummary) ([]byt
 	fields := inputFields(doc.Fields)
 	answers := decodeAnswers(responses)
 	extra := extraAnswerIDs(fields, answers)
+	scored := hasScores(responses)
 
 	var buf bytes.Buffer
 	buf.WriteString("\xEF\xBB\xBF")
 	w := csv.NewWriter(&buf)
 	w.UseCRLF = true
 
-	if err := w.Write(csvHeader(fields, extra)); err != nil {
+	if err := w.Write(csvHeader(fields, extra, scored)); err != nil {
 		return nil, err
 	}
 	for i, r := range responses {
-		if err := w.Write(csvRow(r, answers[i], fields, extra)); err != nil {
+		if err := w.Write(csvRow(r, answers[i], fields, extra, scored)); err != nil {
 			return nil, err
 		}
 	}
@@ -88,7 +90,7 @@ func extraAnswerIDs(fields []csvField, answers []map[string]any) []string {
 	return extra
 }
 
-func csvHeader(fields []csvField, extra []string) []string {
+func csvHeader(fields []csvField, extra []string, scored bool) []string {
 	header := []string{"Submitted at"}
 	for _, f := range fields {
 		label := strings.TrimSpace(f.Label)
@@ -100,10 +102,13 @@ func csvHeader(fields []csvField, extra []string) []string {
 	for _, id := range extra {
 		header = append(header, csvCell(id))
 	}
+	if scored {
+		header = append(header, "Score", "Max score")
+	}
 	return append(header, "Response ID")
 }
 
-func csvRow(r dto.ResponseSummary, answers map[string]any, fields []csvField, extra []string) []string {
+func csvRow(r dto.ResponseSummary, answers map[string]any, fields []csvField, extra []string, scored bool) []string {
 	row := []string{csvTime(r.SubmittedAt)}
 	for _, f := range fields {
 		row = append(row, csvCell(answerText(&f, answers[f.ID])))
@@ -111,7 +116,21 @@ func csvRow(r dto.ResponseSummary, answers map[string]any, fields []csvField, ex
 	for _, id := range extra {
 		row = append(row, csvCell(answerText(nil, answers[id])))
 	}
+	if scored {
+		row = append(row, csvNumber(r.Score), csvNumber(r.MaxScore))
+	}
 	return append(row, r.ID.String())
+}
+
+func hasScores(responses []dto.ResponseSummary) bool {
+	return slices.ContainsFunc(responses, func(r dto.ResponseSummary) bool { return r.Score != nil })
+}
+
+func csvNumber(n *float64) string {
+	if n == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*n, 'f', -1, 64)
 }
 
 func csvTime(t *time.Time) string {

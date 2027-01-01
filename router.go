@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/cermuel/outpost/api"
+	"github.com/cermuel/outpost/cache"
 	"github.com/cermuel/outpost/config"
 	"github.com/cermuel/outpost/controllers"
 	"github.com/cermuel/outpost/handlers"
@@ -45,6 +46,10 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		router.GET("/socket.io/*any", gin.WrapH(io.ServeHandler(nil)))
 
 		cloudinary := api.NewCloudinary(env.Cloudinary.CloudName, env.Cloudinary.APIKey, env.Cloudinary.APISecret)
+		turnstile := api.NewTurnstile(env.Turnstile.SecretKey)
+		formAccess := services.NewFormAccess(env.Auth.JWTSecret)
+		limiter := cache.NewRateLimiter(redisClient)
+
 		userRepo := repositories.NewUserRepository(pool)
 		workspaceRepo := repositories.NewWorkspaceRepository(pool)
 		memberRepo := repositories.NewMemberRepository(pool)
@@ -56,12 +61,12 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		responseFileRepo := repositories.NewResponseFileRepository(pool)
 		formLinkRepo := repositories.NewFormLinkRepository(pool)
 
-		responseController := controllers.NewResponseController(formRepo, responseRepo, responseFileRepo, cloudinary, jobClient)
+		responseController := controllers.NewResponseController(formRepo, responseRepo, responseFileRepo, cloudinary, jobClient, formAccess, turnstile)
 		userController := controllers.NewAuthController(userRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), env.App.OTPSecret)
 		accountController := controllers.NewUserController(userRepo, refreshRepo, env.App.OTPSecret, jobClient, userController, cloudinary)
 		workspaceController := controllers.NewWorkspaceController(userRepo, workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, strings.TrimRight(env.App.FrontendUrl, "/"), userController, cloudinary)
 		memberController := controllers.NewMemberController(workspaceRepo, memberRepo, refreshRepo, tokenService, resend, jobClient, env.App.FrontendUrl, userController, cloudinary)
-		formController := controllers.NewFormController(formRepo, workspaceRepo, responseRepo)
+		formController := controllers.NewFormController(formRepo, workspaceRepo, responseRepo, formAccess, limiter, turnstile)
 		formLinkController := controllers.NewFormLinkController(formLinkRepo)
 		workflowRunRepo := repositories.NewWorkflowRunRepository(pool)
 		workflowController := controllers.NewWorkflowController(formRepo, workflowRepo, workflowRunRepo, jobClient)
@@ -75,7 +80,7 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		routes.UserRoutes(router, accountController, tokenService)
 		routes.WorkspaceRoutes(router, workspaceController, tokenService)
 		routes.MemberRoutes(router, memberController, tokenService)
-		routes.ResponseRoutes(router, responseController, tokenService)
+		routes.ResponseRoutes(router, responseController, tokenService, limiter)
 		routes.WorkflowRoutes(router, workflowController, tokenService)
 		routes.TrashRoutes(router, trashController, tokenService)
 		routes.NotificationRoutes(router, notificationController, tokenService)

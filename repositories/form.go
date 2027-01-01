@@ -34,7 +34,7 @@ func NewFormRepository(pool *pgxpool.Pool, redisClient *redis.Client) *FormRepos
 	return &FormRepository{pool: pool, redisClient: redisClient}
 }
 
-const formSummaryColumns = `id, public_id, title, field_count, status, created_by, created_at, updated_at, published_at, closes_at, deleted_at`
+const formSummaryColumns = `id, public_id, title, field_count, status, created_by, created_at, updated_at, published_at, opens_at, closes_at, deleted_at`
 
 func (fr *FormRepository) Create(parent context.Context, publicId string, userId uuid.UUID, workspaceId uuid.UUID) (uuid.UUID, error) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
@@ -70,6 +70,7 @@ func (fr *FormRepository) FindById(parent context.Context, id uuid.UUID, workspa
 		return model.Form{}, fmt.Errorf("Error finding form: %w", err)
 	}
 
+	form.HasPassword = form.PasswordHash != nil
 	return form, nil
 }
 
@@ -137,7 +138,7 @@ func (fr *FormRepository) FindByPublicId(parent context.Context, publicId string
 		func() (dto.PublicForm, error) {
 			var form dto.PublicForm
 			err := fr.pool.QueryRow(ctx,
-				`SELECT f.id, v.id, f.public_id, f.title, f.status, f.settings, f.closes_at,
+				`SELECT f.id, v.id, f.public_id, f.title, f.status, f.settings, f.opens_at, f.closes_at, f.password_hash,
 		        v.schema, v.version,
 		        w.name, w.logo, w.color
 		 FROM forms f
@@ -145,7 +146,7 @@ func (fr *FormRepository) FindByPublicId(parent context.Context, publicId string
 		 JOIN workspaces w ON w.id = f.workspace_id
 		 WHERE f.public_id = $1 AND f.deleted_at IS NULL`,
 				publicId).Scan(
-				&form.FormID, &form.VersionID, &form.PublicID, &form.Title, &form.Status, &form.Settings, &form.ClosesAt,
+				&form.FormID, &form.VersionID, &form.PublicID, &form.Title, &form.Status, &form.Settings, &form.OpensAt, &form.ClosesAt, &form.PasswordHash,
 				&form.Schema, &form.Version,
 				&form.Workspace.Name, &form.Workspace.Logo, &form.Workspace.Color,
 			)
@@ -292,11 +293,11 @@ func (fr *FormRepository) UpdateSettings(parent context.Context, id, workspaceId
 	var publicId string
 	err := fr.pool.QueryRow(ctx,
 		`UPDATE forms
-		 SET settings = $1, closes_at = $2, updated_by = $3,
+		 SET settings = $1, closes_at = $2, opens_at = $7, updated_by = $3,
 		     status = CASE WHEN $4::form_status IS NULL OR status = 'draft' THEN status ELSE $4::form_status END
 		 WHERE id = $5 AND workspace_id = $6 AND deleted_at IS NULL
-		 RETURNING status, closes_at, public_id`,
-		payload.Settings, payload.ClosesAt, userId, payload.Status, id, workspaceId).Scan(&result.Status, &result.ClosesAt, &publicId)
+		 RETURNING status, opens_at, closes_at, public_id`,
+		payload.Settings, payload.ClosesAt, userId, payload.Status, id, workspaceId, payload.OpensAt).Scan(&result.Status, &result.OpensAt, &result.ClosesAt, &publicId)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, codes.ErrFormNotFound
 	}
@@ -308,6 +309,28 @@ func (fr *FormRepository) UpdateSettings(parent context.Context, id, workspaceId
 		log.Printf("Error invalidating cache")
 	}
 	return result, nil
+}
+
+func (fr *FormRepository) UpdatePassword(parent context.Context, id, workspaceId, userId uuid.UUID, hash *string) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+
+	var publicId string
+	err := fr.pool.QueryRow(ctx,
+		`UPDATE forms SET password_hash = $1, updated_by = $2
+		 WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
+		 RETURNING public_id`,
+		hash, userId, id, workspaceId).Scan(&publicId)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return codes.ErrFormNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("Error updating form password: %w", err)
+	}
+	if err := cache.Delete(fr.redisClient, ctx, "form-public-"+publicId); err != nil {
+		return fmt.Errorf("Error invalidating cached form: %w", err)
+	}
+	return nil
 }
 
 func (fr *FormRepository) SoftDelete(parent context.Context, id, workspaceId uuid.UUID) error {
@@ -535,7 +558,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 			 LEFT JOIN responses r ON r.form_id = f.id AND r.deleted_at IS NULL
 			      AND r.started_at >= $2 AND r.started_at < $3
 			      AND r.answers ? (fld.field->>'id')
-			 WHERE f.id = $1 AND fld.field->>'type' NOT IN `+helpers.DisplayFieldTypesSQL+`
+			 WHERE f.id = $1 AND fld.field->>'type' NOT IN `+helpers.NonQuestionTypesSQL+`
 			 GROUP BY fld.field->>'id', fld.pos
 			 ORDER BY fld.pos`,
 			formId, start, to)

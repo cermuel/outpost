@@ -11,6 +11,8 @@ type Response struct {
 	FormID      uuid.UUID       `db:"form_id" json:"form_id"`
 	VersionID   uuid.UUID       `db:"version_id" json:"version_id"`
 	Answers     json.RawMessage `db:"answers" json:"answers"`
+	Score       *float64        `db:"score" json:"score"`
+	MaxScore    *float64        `db:"max_score" json:"max_score"`
 	Meta        json.RawMessage `db:"meta" json:"meta"`
 	StartedAt   time.Time       `db:"started_at" json:"started_at"`
 	SubmittedAt *time.Time      `db:"submitted_at" json:"submitted_at"`

@@ -137,6 +137,7 @@ func Load() (Config, error) {
 			Mail:       MailConfig{ResendApiKey: resend, From: mailFrom},
 			Auth:       AuthConfig{JWTSecret: jwtSecret},
 			Cloudinary: CloudinaryConfig{APIKey: cloudinaryApiKey, APISecret: cloudinaryApiSecret, CloudName: cloudinaryCloudname},
+			Turnstile:  TurnstileConfig{SecretKey: getEnv("TURNSTILE_SECRET_KEY", "")},
 		},
 		nil
 }

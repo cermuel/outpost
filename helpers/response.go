@@ -4,20 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 	"uuid"
 
 	"github.com/cermuel/outpost/dto"
-	"github.com/cermuel/outpost/model"
 	"github.com/cermuel/outpost/services"
 	"github.com/gin-gonic/gin"
 )
 
 const MaxAnswersBytes = 1 << 20
-
-func FormIsOpen(status string, closesAt *time.Time) bool {
-	return status == string(model.Published) && (closesAt == nil || closesAt.After(time.Now()))
-}
 
 func IsJSONObject(raw json.RawMessage) bool {
 	var obj map[string]json.RawMessage

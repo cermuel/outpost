@@ -29,6 +29,8 @@ type ResponseSummary struct {
 	FormID      uuid.UUID       `db:"form_id" json:"form_id"`
 	VersionID   uuid.UUID       `db:"version_id" json:"version_id"`
 	Answers     json.RawMessage `db:"answers" json:"answers"`
+	Score       *float64        `db:"score" json:"score"`
+	MaxScore    *float64        `db:"max_score" json:"max_score"`
 	StartedAt   time.Time       `db:"started_at" json:"started_at"`
 	SubmittedAt *time.Time      `db:"submitted_at" json:"submitted_at"`
 	DeletedAt   *time.Time      `db:"deleted_at" json:"deleted_at"`
@@ -46,10 +48,16 @@ type ResponseDraft struct {
 	Schema      json.RawMessage
 	SubmittedAt *time.Time
 	FormStatus  string
+	OpensAt     *time.Time
 	ClosesAt    *time.Time
 	Settings    json.RawMessage
 	FormTitle   string
 	WorkspaceID uuid.UUID
+}
+
+type ResponseScore struct {
+	Score float64
+	Max   float64
 }
 
 type SubmitResult struct {
@@ -90,8 +98,10 @@ type SaveAnswersPayload struct {
 }
 
 type SubmitResponsePayload struct {
-	Answers json.RawMessage `json:"answers" binding:"required"`
-	Meta    ClientMeta      `json:"meta"`
+	Answers      json.RawMessage `json:"answers" binding:"required"`
+	Meta         ClientMeta      `json:"meta"`
+	CaptchaToken string          `json:"captcha_token" binding:"omitempty,max=2048"`
+	Trap         string          `json:"trap"`
 }
 
 type DeleteResponsesPayload struct {

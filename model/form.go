@@ -29,6 +29,9 @@ type Form struct {
 	UpdatedAt          *time.Time      `db:"updated_at" json:"updated_at"`
 	PublishedAt        *time.Time      `db:"published_at" json:"published_at"`
 	DeletedAt          *time.Time      `db:"deleted_at" json:"deleted_at"`
+	OpensAt            *time.Time      `db:"opens_at" json:"opens_at"`
+	PasswordHash       *string         `db:"password_hash" json:"-"`
+	HasPassword        bool            `db:"-" json:"has_password"`
 	ClosesAt           *time.Time      `db:"closes_at" json:"closes_at"`
 	PublishedVersionID *uuid.UUID      `db:"published_version_id" json:"published_version_id"`
 }

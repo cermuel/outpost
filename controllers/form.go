@@ -9,12 +9,15 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/cermuel/outpost/api"
+	"github.com/cermuel/outpost/cache"
 	"github.com/cermuel/outpost/codes"
 	"github.com/cermuel/outpost/dto"
 	"github.com/cermuel/outpost/helpers"
 	"github.com/cermuel/outpost/middleware"
 	"github.com/cermuel/outpost/model"
 	"github.com/cermuel/outpost/repositories"
+	"github.com/cermuel/outpost/services"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,10 +27,13 @@ type FormController struct {
 	formRepo      *repositories.FormRepository
 	workspaceRepo *repositories.WorkspaceRepository
 	responseRepo  *repositories.ResponseRepository
+	access        *services.FormAccess
+	limiter       *cache.RateLimiter
+	turnstile     *api.Turnstile
 }
 
-func NewFormController(formRepo *repositories.FormRepository, workspaceRepo *repositories.WorkspaceRepository, responseRepo *repositories.ResponseRepository) *FormController {
-	return &FormController{formRepo: formRepo, workspaceRepo: workspaceRepo, responseRepo: responseRepo}
+func NewFormController(formRepo *repositories.FormRepository, workspaceRepo *repositories.WorkspaceRepository, responseRepo *repositories.ResponseRepository, access *services.FormAccess, limiter *cache.RateLimiter, turnstile *api.Turnstile) *FormController {
+	return &FormController{formRepo: formRepo, workspaceRepo: workspaceRepo, responseRepo: responseRepo, access: access, limiter: limiter, turnstile: turnstile}
 }
 
 func inWorkspace(c *gin.Context) (uuid.UUID, bool) {
@@ -72,7 +78,7 @@ func summarizeDraft(raw json.RawMessage) (string, int, error) {
 	}
 	count := 0
 	for _, f := range doc.Fields {
-		if helpers.IsInputField(f.Type) {
+		if helpers.IsQuestionField(f.Type) {
 			count++
 		}
 	}
@@ -272,6 +278,15 @@ func (fc *FormController) UpdateFormSettings(c *gin.Context) {
 		return
 	}
 
+	if helpers.ParseFormSettings(payload.Settings).RequireCaptcha && !fc.turnstile.Enabled() {
+		respondError(c, http.StatusUnprocessableEntity, "The captcha isn't available right now")
+		return
+	}
+	if msg := helpers.ValidateFormSchedule(payload.OpensAt, payload.ClosesAt); msg != "" {
+		respondError(c, http.StatusUnprocessableEntity, msg)
+		return
+	}
+
 	result, err := fc.formRepo.UpdateSettings(c.Request.Context(), id, workspaceId, user.UserID, payload)
 	if errors.Is(err, codes.ErrFormNotFound) {
 		respondError(c, http.StatusNotFound, "Form not found")
@@ -364,8 +379,14 @@ func (fc *FormController) GetPublicForm(c *gin.Context) {
 			"title":     form.Title,
 			"closed":    true,
 			"reason":    reason,
+			"opens_at":  form.OpensAt,
 			"settings":  form.Settings,
 		})
+		return
+	}
+
+	if !formUnlocked(c, fc.access, form) {
+		respondLocked(c, form)
 		return
 	}
 
@@ -426,6 +447,9 @@ func (fc *FormController) GetFormVersions(c *gin.Context) {
 func (fc *FormController) closedReason(c *gin.Context, form dto.PublicForm) (string, error) {
 	if form.Status == model.Closed || (form.ClosesAt != nil && form.ClosesAt.Before(time.Now())) {
 		return ReasonClosed, nil
+	}
+	if helpers.FormNotOpenYet(string(form.Status), form.OpensAt, form.ClosesAt) {
+		return ReasonNotOpenYet, nil
 	}
 	limit := helpers.ParseFormSettings(form.Settings).ResponseLimit
 	if limit == nil {

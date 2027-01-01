@@ -269,7 +269,7 @@ func (w *AdvanceWorkflowRunWorker) emailNode(ctx context.Context, run model.Work
 		return permanentError{fmt.Sprintf("Invalid email config: %s", err)}
 	}
 
-	answerMap, err := w.loadAnswers(ctx, run.ResponseID)
+	answerMap, recall, err := w.loadRecall(ctx, run.ResponseID)
 	if err != nil {
 		return err
 	}
@@ -292,15 +292,19 @@ func (w *AdvanceWorkflowRunWorker) emailNode(ctx context.Context, run model.Work
 
 	message := mail.Email{
 		To:             email,
-		Subject:        config.Subject,
+		Subject:        recall.Subject(config.Subject),
 		IdempotencyKey: run.ID.String() + ":" + node.ID,
 		SenderName:     config.From,
 	}
 
 	if config.Format == "html" {
-		message.HTML = config.HTML
+		message.HTML = recall.HTML(config.HTML)
 	} else {
-		message.Text = config.Body
+		message.Text = recall.Text(config.Body)
+	}
+
+	if strings.TrimSpace(message.HTML+message.Text) == "" {
+		return errStepSkipped
 	}
 
 	if err := w.resend.Send(ctx, message); err != nil {

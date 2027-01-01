@@ -13,6 +13,7 @@ type Config struct {
 	Mail        MailConfig
 	Auth        AuthConfig
 	Cloudinary  CloudinaryConfig
+	Turnstile   TurnstileConfig
 }
 
 type AppConfig struct {
@@ -46,6 +47,10 @@ type MailConfig struct {
 
 type AuthConfig struct {
 	JWTSecret string
+}
+
+type TurnstileConfig struct {
+	SecretKey string
 }
 
 type CloudinaryConfig struct {

@@ -19,6 +19,7 @@ type schemaOption struct {
 type schemaField struct {
 	ID      string          `json:"id"`
 	Type    string          `json:"type"`
+	Param   string          `json:"param"`
 	Scale   *int            `json:"scale"`
 	Options *[]schemaOption `json:"options"`
 }
@@ -37,7 +38,7 @@ func ValidateFormPublish(raw json.RawMessage) string {
 	if msg != "" {
 		return msg
 	}
-	if !hasInputField(doc.Fields) {
+	if !hasQuestion(doc.Fields) {
 		return "Add at least one question before publishing"
 	}
 	for _, f := range doc.Fields {
@@ -45,7 +46,7 @@ func ValidateFormPublish(raw json.RawMessage) string {
 			return "Every choice question needs at least one option"
 		}
 	}
-	return ""
+	return validateParams(doc.Fields)
 }
 
 func parseFormSchema(raw json.RawMessage) (schemaDoc, string) {
@@ -117,15 +118,15 @@ var displayFieldTypes = map[string]bool{
 	"page_break": true,
 }
 
-const DisplayFieldTypesSQL = "('statement', 'button', 'media', 'page_break')"
+const NonQuestionTypesSQL = "('statement', 'button', 'media', 'page_break', 'hidden')"
 
 func IsInputField(fieldType string) bool {
 	return !displayFieldTypes[fieldType]
 }
 
-func hasInputField(fields []schemaField) bool {
+func hasQuestion(fields []schemaField) bool {
 	for _, f := range fields {
-		if IsInputField(f.Type) {
+		if IsQuestionField(f.Type) {
 			return true
 		}
 	}

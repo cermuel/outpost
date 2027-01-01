@@ -37,6 +37,29 @@ func (w *AdvanceWorkflowRunWorker) loadAnswers(ctx context.Context, responseId u
 	return answerMap, nil
 }
 
+func (w *AdvanceWorkflowRunWorker) loadRecall(ctx context.Context, responseId uuid.UUID) (map[string]any, helpers.Recall, error) {
+	answers, err := w.loadAnswers(ctx, responseId)
+	if err != nil {
+		return nil, helpers.Recall{}, err
+	}
+
+	var schema json.RawMessage
+	var score *float64
+
+	err = w.pool.QueryRow(ctx, `SELECT v.schema, r.score
+		FROM responses r
+		JOIN form_versions v ON v.id = r.version_id
+		WHERE r.id = $1`, responseId).Scan(&schema, &score)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, helpers.Recall{}, permanentError{"Response not found"}
+	}
+	if err != nil {
+		return nil, helpers.Recall{}, fmt.Errorf("Error getting response form: %w", err)
+	}
+
+	return answers, helpers.NewRecall(schema, answers, score), nil
+}
+
 func (w *AdvanceWorkflowRunWorker) conditionNode(ctx context.Context, run model.WorkflowRun, node dto.WorkflowNode) (model.Port, error) {
 	var config dto.ConditionConfig
 	if err := json.Unmarshal(node.Config, &config); err != nil {
