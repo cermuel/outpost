@@ -45,7 +45,7 @@ func checkSubmitGuard(ctx context.Context, tx pgx.Tx, guard dto.SubmitGuard) err
 func limitReached(ctx context.Context, q querier, formId uuid.UUID, limit int) (bool, error) {
 	var reached bool
 	err := q.QueryRow(ctx,
-		`SELECT count(*) >= $2 FROM responses WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL`,
+		`SELECT count(*) >= $2 FROM responses WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL AND import_hash IS NULL`,
 		formId, limit).Scan(&reached)
 	if err != nil {
 		return false, fmt.Errorf("Error checking response limit: %w", err)

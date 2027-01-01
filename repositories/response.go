@@ -48,7 +48,7 @@ func (r *ResponseRepository) FindById(parent context.Context, id uuid.UUID, work
 	defer cancel()
 
 	rows, _ := r.pool.Query(ctx,
-		`SELECT r.id, r.form_id, r.version_id, r.answers, r.score, r.max_score, r.meta, r.started_at, r.submitted_at
+		`SELECT r.id, r.form_id, r.version_id, r.answers, r.score, r.max_score, r.import_id, r.meta, r.started_at, r.submitted_at
 		 FROM responses r
 		 JOIN forms f ON f.id = r.form_id
 		 WHERE r.id = $1 AND f.workspace_id = $2 AND f.deleted_at IS NULL AND r.deleted_at IS NULL`,
@@ -70,7 +70,7 @@ func (r *ResponseRepository) List(parent context.Context, workspaceId uuid.UUID,
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 
-	const cols = `r.id, r.form_id, r.version_id, r.answers, r.score, r.max_score, r.started_at, r.submitted_at, r.deleted_at`
+	const cols = `r.id, r.form_id, r.version_id, r.answers, r.score, r.max_score, r.import_id, r.started_at, r.submitted_at, r.deleted_at`
 
 	limit := min(params.Limit, 100)
 	if limit < 1 {
@@ -344,7 +344,7 @@ func (r *ResponseRepository) ListForExport(parent context.Context, formId uuid.U
 	defer cancel()
 
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, form_id, version_id, answers, score, max_score, started_at, submitted_at, deleted_at
+		`SELECT id, form_id, version_id, answers, score, max_score, import_id, started_at, submitted_at, deleted_at
 		 FROM responses
 		 WHERE form_id = $1 AND submitted_at IS NOT NULL AND deleted_at IS NULL
 		 ORDER BY submitted_at ASC, id`,

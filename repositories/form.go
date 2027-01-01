@@ -478,7 +478,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 				count(*) FILTER (WHERE started_at < $2 AND answers <> '{}'::jsonb),
 				count(*) FILTER (WHERE started_at < $2 AND submitted_at IS NOT NULL)
 			 FROM responses
-			 WHERE form_id = $1 AND deleted_at IS NULL AND started_at >= $4 AND started_at < $3`,
+			 WHERE form_id = $1 AND deleted_at IS NULL AND import_hash IS NULL AND started_at >= $4 AND started_at < $3`,
 			formId, start, to, prevStart).Scan(
 			&t.Visitors, &t.Started, &t.Completed, &t.AvgCompletionMs,
 			&p.Visitors, &p.Started, &p.Completed,
@@ -497,7 +497,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 				       count(*) FILTER (WHERE answers <> '{}'::jsonb) AS started,
 				       count(*) FILTER (WHERE submitted_at IS NOT NULL) AS completed
 				FROM responses
-				WHERE form_id = $1 AND deleted_at IS NULL AND started_at >= $2 AND started_at < $3
+				WHERE form_id = $1 AND deleted_at IS NULL AND import_hash IS NULL AND started_at >= $2 AND started_at < $3
 				GROUP BY 1
 			)
 			SELECT s, COALESCE(a.visitors, 0), COALESCE(a.started, 0), COALESCE(a.completed, 0)
@@ -555,7 +555,7 @@ func (fr *FormRepository) GetAnalytics(parent context.Context, formId uuid.UUID,
 			 FROM forms f
 			 JOIN form_versions v ON v.id = f.published_version_id
 			 CROSS JOIN LATERAL jsonb_array_elements(v.schema->'fields') WITH ORDINALITY AS fld(field, pos)
-			 LEFT JOIN responses r ON r.form_id = f.id AND r.deleted_at IS NULL
+			 LEFT JOIN responses r ON r.form_id = f.id AND r.deleted_at IS NULL AND r.import_hash IS NULL
 			      AND r.started_at >= $2 AND r.started_at < $3
 			      AND r.answers ? (fld.field->>'id')
 			 WHERE f.id = $1 AND fld.field->>'type' NOT IN `+helpers.NonQuestionTypesSQL+`
@@ -586,7 +586,7 @@ func (fr *FormRepository) insightBreakdown(ctx context.Context, formId uuid.UUID
 	rows, err := fr.pool.Query(ctx,
 		`SELECT COALESCE(NULLIF(meta->>$2, ''), 'unknown'), count(*)
 		 FROM responses
-		 WHERE form_id = $1 AND deleted_at IS NULL AND started_at >= $3 AND started_at < $4
+		 WHERE form_id = $1 AND deleted_at IS NULL AND import_hash IS NULL AND started_at >= $3 AND started_at < $4
 		 GROUP BY 1
 		 ORDER BY 2 DESC, 1
 		 LIMIT 10`,

@@ -70,11 +70,13 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 		formLinkController := controllers.NewFormLinkController(formLinkRepo)
 		workflowRunRepo := repositories.NewWorkflowRunRepository(pool)
 		workflowController := controllers.NewWorkflowController(formRepo, workflowRepo, workflowRunRepo, jobClient)
+		importController := controllers.NewImportController(repositories.NewResponseImportRepository(pool), formRepo, workspaceRepo)
 		trashController := controllers.NewTrashController(formRepo, responseRepo, workflowRepo, workspaceRepo)
 
 		notificationController := controllers.NewNotificationController(repositories.NewNotificationRepository(pool))
 
 		routes.FormRoutes(router, formController, tokenService)
+		routes.ImportRoutes(router, importController, tokenService)
 		routes.FormLinkRoutes(router, formLinkController, tokenService)
 		routes.AuthRoutes(router, userController, tokenService)
 		routes.UserRoutes(router, accountController, tokenService)

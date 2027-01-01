@@ -16,6 +16,8 @@ var (
 	ErrInviteNotFound          = errors.New("Invite not found")
 	ErrPublicIdExists          = errors.New("Form with this public_id already exists")
 	ErrFormNotFound            = errors.New("Form not found")
+	ErrFormNotPublished        = errors.New("Form has not been published")
+	ErrImportNotFound          = errors.New("Import not found")
 	ErrResponseNotFound        = errors.New("Response not found")
 	ErrResponseSubmitted       = errors.New("Response already submitted")
 	ErrWorkflowNotFound        = errors.New("Workflow not found")
