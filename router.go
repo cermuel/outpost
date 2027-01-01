@@ -18,9 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"github.com/riverqueue/river"
+	"github.com/zishang520/socket.io/servers/socket/v3"
 )
 
-func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client, resend *mail.ResendMailer, jobClient *river.Client[pgx.Tx]) *gin.Engine {
+func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client, resend *mail.ResendMailer, jobClient *river.Client[pgx.Tx], io *socket.Server, tokenService *services.TokenService) *gin.Engine {
 	router := gin.New()
 
 	router.Use(gin.Logger(),
@@ -41,9 +42,9 @@ func NewRouter(env config.Config, pool *pgxpool.Pool, redisClient *redis.Client,
 	router.GET("/live", health.Live)
 
 	{
-		tokenService := services.NewTokenService(env.Auth.JWTSecret)
-		cloudinary := api.NewCloudinary(env.Cloudinary.CloudName, env.Cloudinary.APIKey, env.Cloudinary.APISecret)
+		router.GET("/socket.io/*any", gin.WrapH(io.ServeHandler(nil)))
 
+		cloudinary := api.NewCloudinary(env.Cloudinary.CloudName, env.Cloudinary.APIKey, env.Cloudinary.APISecret)
 		userRepo := repositories.NewUserRepository(pool)
 		workspaceRepo := repositories.NewWorkspaceRepository(pool)
 		memberRepo := repositories.NewMemberRepository(pool)

@@ -27,7 +27,8 @@ func NewNotificationRepository(pool *pgxpool.Pool) *NotificationRepository {
 // Send saves a notification for every workspace member who wants it.
 // enqueueMails gets the ids that need an instant email and runs in the same
 // transaction, so the rows and their mail jobs are saved together.
-func (r *NotificationRepository) Send(parent context.Context, p dto.NotificationPayload, enqueueMails func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error) error {
+// It returns the in-app notifications once they are committed.
+func (r *NotificationRepository) Send(parent context.Context, p dto.NotificationPayload, enqueueMails func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error) ([]model.Notification, error) {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 
@@ -35,14 +36,14 @@ func (r *NotificationRepository) Send(parent context.Context, p dto.Notification
 	if p.Data != nil {
 		raw, err := json.Marshal(p.Data)
 		if err != nil {
-			return fmt.Errorf("Error encoding notification data: %w", err)
+			return nil, fmt.Errorf("Error encoding notification data: %w", err)
 		}
 		data = raw
 	}
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback(ctx)
 
@@ -59,24 +60,38 @@ func (r *NotificationRepository) Send(parent context.Context, p dto.Notification
 			SELECT user_id, $1, $2::uuid, $3::notification_event, $4, $5, NULLIF($6::text, ''), $7::jsonb, in_app <> 'off', email = 'daily'
 			FROM recipients
 			WHERE in_app <> 'off' OR email <> 'off'
-			RETURNING id, user_id
+			RETURNING *
 		)
-		SELECT i.id FROM inserted i JOIN recipients rc ON rc.user_id = i.user_id WHERE rc.email = 'instant'`,
+		SELECT i.*, rc.email = 'instant' AS email_now FROM inserted i JOIN recipients rc ON rc.user_id = i.user_id`,
 		p.WorkspaceID, p.FormID, p.Event, p.Title, p.Body, p.Link, data,
 		model.DefaultFrequency(p.Event, model.InApp), model.DefaultFrequency(p.Event, model.Email), p.Event.VisibleToViewers())
 
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	sent, err := pgx.CollectRows(rows, pgx.RowToStructByName[dto.SentNotification])
 	if err != nil {
-		return fmt.Errorf("Error saving notifications: %w", err)
+		return nil, fmt.Errorf("Error saving notifications: %w", err)
+	}
+
+	var ids []uuid.UUID
+	var inAppNotifications []model.Notification
+	for _, s := range sent {
+		if s.EmailNow {
+			ids = append(ids, s.ID)
+		}
+		if s.InApp {
+			inAppNotifications = append(inAppNotifications, s.Notification)
+		}
 	}
 
 	if len(ids) > 0 {
 		if err := enqueueMails(ctx, tx, ids); err != nil {
-			return fmt.Errorf("Error queueing notification mails: %w", err)
+			return nil, fmt.Errorf("Error queueing notification mails: %w", err)
 		}
 	}
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("Error committing notifications: %w", err)
+	}
+	return inAppNotifications, nil
 }
 
 func (r *NotificationRepository) List(parent context.Context, userId, workspaceId uuid.UUID, params dto.NotificationListPayload) (dto.PaginationResponse[model.Notification], error) {

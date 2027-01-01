@@ -11,6 +11,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/robfig/cron/v3"
+	"github.com/zishang520/socket.io/servers/socket/v3"
 )
 
 func getCronTimes() (nightly cron.Schedule, test cron.Schedule) {
@@ -33,7 +34,7 @@ func getDigestTime() cron.Schedule {
 	return morning
 }
 
-func NewClient(pool *pgxpool.Pool, mailClient *mail.ResendMailer, redisClient *redis.Client, runRepo *repositories.WorkflowRunRepository, frontendUrl string) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, mailClient *mail.ResendMailer, redisClient *redis.Client, runRepo *repositories.WorkflowRunRepository, frontendUrl string, io *socket.Server) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &SendResetMailWorker{resend: mailClient})
 	river.AddWorker(workers, &SendWorkspaceInviteWorker{resend: mailClient})
@@ -48,7 +49,7 @@ func NewClient(pool *pgxpool.Pool, mailClient *mail.ResendMailer, redisClient *r
 	})
 
 	notificationRepo := repositories.NewNotificationRepository(pool)
-	river.AddWorker(workers, &SendNotificationWorker{notificationRepo: notificationRepo})
+	river.AddWorker(workers, &SendNotificationWorker{notificationRepo: notificationRepo, io: io})
 	river.AddWorker(workers, &SendNotificationMailWorker{notificationRepo: notificationRepo, resend: mailClient, frontendUrl: frontendUrl})
 	river.AddWorker(workers, &QueueDigestsWorker{notificationRepo: notificationRepo})
 	river.AddWorker(workers, &SendDigestWorker{notificationRepo: notificationRepo, resend: mailClient, frontendUrl: frontendUrl})

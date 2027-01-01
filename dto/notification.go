@@ -27,6 +27,12 @@ type NotificationPayload struct {
 	Data map[string]any `json:"data"`
 }
 
+// SentNotification is a saved notification and whether it needs an instant email.
+type SentNotification struct {
+	model.Notification
+	EmailNow bool `db:"email_now"`
+}
+
 type NotificationListPayload struct {
 	Limit  int  `form:"limit,default=20" binding:"min=1,max=100"`
 	Page   int  `form:"page,default=1" binding:"min=1"`
